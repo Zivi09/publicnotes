@@ -7,7 +7,7 @@ import { useAuthStore } from '../stores/authStore';
 
 export function SplashScreen({ onReady }: { onReady: () => void }) {
   const { colors } = useTheme();
-  const { loadAuth, user, spaceId, isLoaded } = useAuthStore();
+  const { loadAuth, user, isLoaded } = useAuthStore();
 
   useEffect(() => {
     loadAuth();

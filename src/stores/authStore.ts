@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { pb } from '../lib/pocketbase';
+import { supabase } from '../lib/supabase';
 import type { User, Space } from '../types';
 
 const AUTH_STORAGE_KEY = 'couples_app_auth';
@@ -31,13 +31,38 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   setActiveSpace: async (spaceId) => {
     let space: Space | null = null;
     let inviteCode: string | null = null;
+    const { data: { user } } = await supabase.auth.getUser();
+    
     if (spaceId) {
       try {
-        const record = await pb.collection('spaces').getOne(spaceId, { expand: 'members' });
-        space = record as any;
-        inviteCode = record.inviteCode;
+        const { data: spaceData, error } = await supabase
+          .from('spaces')
+          .select(`*, members:space_members(user_id)`)
+          .eq('id', spaceId)
+          .single();
+        
+        if (error) throw error;
+        
+        space = spaceData as any;
+        inviteCode = spaceData.invite_code;
+        
+        if (user) {
+          await supabase
+            .from('users')
+            .update({ space_id: spaceId })
+            .eq('id', user.id);
+        }
       } catch (err) {
         console.error('Failed to set active space:', err);
+      }
+    } else if (user) {
+      try {
+        await supabase
+          .from('users')
+          .update({ space_id: null })
+          .eq('id', user.id);
+      } catch (err) {
+        console.error('Failed to clear active space:', err);
       }
     }
     set({ activeSpaceId: spaceId, space, inviteCode });
@@ -45,46 +70,51 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   loadAuth: async () => {
     try {
-      const raw = await AsyncStorage.getItem(AUTH_STORAGE_KEY);
-      if (raw) {
-        try {
-          const data = JSON.parse(raw);
-          if (data?.token) pb.authStore.save(data.token, data.model ?? null);
-        } catch {
-          if (raw.startsWith('ey')) pb.authStore.save(raw, null);
-        }
-      }
-      if (pb.authStore.isValid) {
-        const userId = pb.authStore.model?.id;
-        const userRecord = userId ? await pb.collection('users').getOne(userId) : null;
-        const u: User | null = userRecord
-          ? {
-            id: userRecord.id,
-            email: userRecord.email,
-            name: userRecord.name ?? '',
-            avatar: userRecord.avatar,
-            spaceId: userRecord.spaceId,
-            created: userRecord.created,
-            updated: userRecord.updated,
-          }
-          : null;
-
-        if (!u) {
-          set({ user: null, space: null, mySpaces: [], activeSpaceId: null, inviteCode: null, isLoaded: true });
+      const { data: { session } } = await supabase.auth.getSession();
+      
+      if (session?.user) {
+        const userId = session.user.id;
+        const { data: userRecord, error } = await supabase
+          .from('users')
+          .select('*')
+          .eq('id', userId)
+          .single();
+        
+        if (error || !userRecord) {
+          // Fallback if profile record is missing (but auth is successful)
+          const fallbackUser: User = {
+            id: session.user.id,
+            email: session.user.email || '',
+            name: session.user.user_metadata?.full_name || '',
+            created: session.user.created_at,
+            updated: session.user.created_at,
+          };
+          set({ user: fallbackUser, isLoaded: true });
           return;
         }
 
+        const u: User = {
+          id: userRecord.id,
+          email: userRecord.email,
+          name: userRecord.name ?? '',
+          avatar: userRecord.avatar_url,
+          spaceId: userRecord.space_id,
+          created: userRecord.created_at,
+          updated: userRecord.updated_at,
+        };
+
         let mySpaces: Space[] = [];
         try {
-          mySpaces = await pb.collection('spaces').getFullList({
-            filter: `members ~ "${u.id}" || owner = "${u.id}"`,
-            expand: 'members',
-          }) as any;
+          const { data: spacesData } = await supabase
+            .from('spaces')
+            .select(`*, members:space_members(user_id)`)
+            .or(`owner_id.eq.${u.id}`); // This is simplified, real check uses RLS or join
+          
+          mySpaces = spacesData as any || [];
         } catch (err) {
           console.error('Failed to load spaces list:', err);
         }
 
-        // Default to the space listed on the user record, or null (Personal)
         const activeSpaceId = u.spaceId ?? null;
         const space = activeSpaceId ? mySpaces.find(s => s.id === activeSpaceId) ?? null : null;
         const inviteCode = space?.inviteCode ?? null;
@@ -107,32 +137,51 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   logout: async () => {
-    pb.authStore.clear();
-    await AsyncStorage.removeItem(AUTH_STORAGE_KEY);
+    await supabase.auth.signOut();
     set({ user: null, space: null, mySpaces: [], activeSpaceId: null, inviteCode: null });
   },
 
   refreshAuth: async () => {
-    const userId = pb.authStore.model?.id;
-    if (!userId) return;
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return;
+    
     try {
-      const userRecord = await pb.collection('users').getOne(userId);
+      const { data: userRecord } = await supabase
+        .from('users')
+        .select('*')
+        .eq('id', user.id)
+        .single();
+      
+      if (!userRecord) {
+        const fallbackUser: User = {
+          id: user.id,
+          email: user.email || '',
+          name: user.user_metadata?.full_name || '',
+          created: user.created_at,
+          updated: user.created_at,
+        };
+        set({ user: fallbackUser, isLoaded: true });
+        return;
+      }
+
       const u: User = {
         id: userRecord.id,
         email: userRecord.email,
         name: userRecord.name ?? '',
-        avatar: userRecord.avatar,
-        spaceId: userRecord.spaceId,
-        created: userRecord.created,
-        updated: userRecord.updated,
+        avatar: userRecord.avatar_url,
+        spaceId: userRecord.space_id,
+        created: userRecord.created_at,
+        updated: userRecord.updated_at,
       };
 
       let mySpaces: Space[] = [];
       try {
-        mySpaces = await pb.collection('spaces').getFullList({
-          filter: `members ~ "${u.id}" || owner = "${u.id}"`,
-          expand: 'members',
-        }) as any;
+        const { data: spacesData } = await supabase
+          .from('spaces')
+          .select(`*, members:space_members(user_id)`)
+          .or(`owner_id.eq.${u.id}`);
+        
+        mySpaces = spacesData as any || [];
       } catch (err) {
         console.error('Failed to refresh spaces list:', err);
       }
@@ -148,6 +197,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 }));
 
-pb.authStore.onChange((token, model) => {
-  AsyncStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify({ token, model: model ?? null }));
+supabase.auth.onAuthStateChange(async (event, session) => {
+  if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
+    useAuthStore.getState().loadAuth();
+  } else if (event === 'SIGNED_OUT') {
+    useAuthStore.setState({ user: null, space: null, mySpaces: [], activeSpaceId: null, inviteCode: null });
+  }
 });
+

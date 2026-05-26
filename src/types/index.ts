@@ -85,6 +85,7 @@ export interface ShoppingItem {
   quantity: number;
   checked: boolean;
   image?: string;
+  imageUrl?: string;
   url?: string;
   notes?: string;
   category: string;
@@ -100,6 +101,7 @@ export interface WishlistItem {
   spaceId: string;
   title: string;
   image: string;
+  imageUrl?: string;
   price?: number;
   url?: string;
   description?: string;
@@ -116,6 +118,7 @@ export interface Upload {
   id: string;
   spaceId: string;
   image: string;
+  imageUrl?: string;
   title: string;
   description?: string;
   category: string;
@@ -126,3 +129,4 @@ export interface Upload {
   updated: string;
   expand?: { authorId?: User; sharedWith?: User[]; spaceId?: Space };
 }
+

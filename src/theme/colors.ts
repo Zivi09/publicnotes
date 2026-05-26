@@ -2,34 +2,34 @@ export const lightColors = {
   primary: '#E91E8C',
   primaryLight: '#F8B4D9',
   primaryDark: '#C2185B',
-  background: '#FFFFFF',
-  surface: '#FFF5F9',
-  surfaceVariant: '#FFE4EC',
-  text: '#1A1A1A',
-  textSecondary: '#666666',
-  border: '#F0C4D8',
-  error: '#D32F2F',
-  success: '#388E3C',
-  warning: '#F57C00',
-  online: '#4CAF50',
+  background: '#F9F5FF', // Soft lavender white
+  surface: '#FFFFFF',
+  surfaceVariant: '#F3F4F6', // Neutral light grey for inputs
+  text: '#1F2937',
+  textSecondary: '#6B7280',
+  border: '#E5E7EB',
+  error: '#EF4444',
+  success: '#10B981',
+  warning: '#F59E0B',
+  online: '#10B981',
   white: '#FFFFFF',
   black: '#000000',
 };
 
 export const darkColors = {
-  primary: '#F48FB1',
-  primaryLight: '#4A2C3E',
-  primaryDark: '#AD1457',
-  background: '#121212',
-  surface: '#1E1E1E',
-  surfaceVariant: '#2D2D2D',
+  primary: '#E91E8C', // Keep consistent pink
+  primaryLight: '#F8B4D9',
+  primaryDark: '#C2185B',
+  background: '#1A1625', // Deep dark purple/grey from mockup
+  surface: '#242031',    // Slightly lighter for cards
+  surfaceVariant: '#2D293B', // For inputs in dark mode
   text: '#FFFFFF',
-  textSecondary: '#B0B0B0',
-  border: '#3D2D35',
-  error: '#EF5350',
-  success: '#66BB6A',
-  warning: '#FFA726',
-  online: '#81C784',
+  textSecondary: '#9CA3AF',
+  border: '#374151',
+  error: '#EF4444',
+  success: '#34D399',
+  warning: '#FBBF24',
+  online: '#34D399',
   white: '#FFFFFF',
   black: '#000000',
 };

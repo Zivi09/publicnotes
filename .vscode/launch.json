@@ -1,0 +1,11 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Expo Start",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "npx expo start"
+    }
+  ]
+}

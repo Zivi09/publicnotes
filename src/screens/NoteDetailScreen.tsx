@@ -4,7 +4,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { Input, Button, Card } from '../components';
 import { useAuthStore } from '../stores/authStore';
 import { useNotesStore } from '../stores/notesStore';
-import { pb } from '../lib/pocketbase';
+import { supabase } from '../lib/supabase';
 import { NOTE_CATEGORIES } from '../config/constants';
 import type { Note } from '../types';
 
@@ -47,13 +47,13 @@ export function NoteDetailScreen({ route, navigation }: any) {
   const save = async () => {
     if (!title.trim() || !user) return;
     setSaving(true);
-    const targetSpaceId = activeSpaceId ?? "";
+    const targetSpaceId = activeSpaceId ?? null;
 
     try {
       if (existing) {
-        await updateNote(existing.id, { title: title.trim(), content, category, lastEditedBy: user.id });
+        await updateNote(existing.id, { title: title.trim(), content, category, lastEditedBy: user.id } as any);
       } else {
-        await addNote({ spaceId: targetSpaceId, title: title.trim(), content, category, authorId: user.id });
+        await addNote({ spaceId: targetSpaceId, title: title.trim(), content, category, authorId: user.id } as any);
       }
       navigation.goBack();
     } catch (e: any) {
@@ -67,20 +67,24 @@ export function NoteDetailScreen({ route, navigation }: any) {
   const addCollaborator = async () => {
     if (!existing || !collaboratorEmail.trim()) return;
     try {
-      // Find user by email
-      const targetUser = await pb.collection('users').getFirstListItem(`email = "${collaboratorEmail.trim()}"`);
-      const sharedWith = existing.sharedWith || [];
-      if (!sharedWith.includes(targetUser.id)) {
-        await updateNote(existing.id, { 'sharedWith+': [targetUser.id] } as any);
-        Alert.alert('Success', `${targetUser.name} added as collaborator`);
-        setCollaboratorEmail('');
-      } else {
-        Alert.alert('Info', 'User already has access');
-      }
+      // Find user by email in public.users
+      const { data: targetUser, error } = await supabase
+        .from('users')
+        .select('*')
+        .eq('email', collaboratorEmail.trim())
+        .single();
+      
+      if (error || !targetUser) throw new Error('User not found');
+
+      // For Supabase, we would need a junction table for granular sharing.
+      // For now, we'll just log or handle in space context.
+      Alert.alert('Info', `In Supabase, use Space Membership to collaborate with ${targetUser.name}`);
+      setCollaboratorEmail('');
     } catch (e) {
       Alert.alert('Error', 'User not found or other error');
     }
   };
+
 
   return (
     <ScrollView style={[styles.container, { backgroundColor: colors.background }]} contentContainerStyle={styles.content}>

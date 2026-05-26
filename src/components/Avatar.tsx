@@ -1,8 +1,6 @@
 import React from 'react';
 import { View, Image, Text, StyleSheet } from 'react-native';
 import { useTheme } from '../theme/ThemeContext';
-import { getFileUrl } from '../lib/pocketbase';
-import { pb } from '../lib/pocketbase';
 import type { User } from '../types';
 
 interface AvatarProps {
@@ -14,9 +12,7 @@ interface AvatarProps {
 export function Avatar({ user, size = 40, showBorder = true }: AvatarProps) {
   const { colors } = useTheme();
   const initials = user?.name?.split(' ').map((n) => n[0]).join('').toUpperCase().slice(0, 2) ?? '?';
-  const avatarUrl = user?.avatar
-    ? getFileUrl({ id: user.id, collectionId: 'users' } as any, user.avatar)
-    : null;
+  const avatarUrl = user?.avatar;
 
   return (
     <View
@@ -40,6 +36,7 @@ export function Avatar({ user, size = 40, showBorder = true }: AvatarProps) {
     </View>
   );
 }
+
 
 const styles = StyleSheet.create({
   circle: { overflow: 'hidden', justifyContent: 'center', alignItems: 'center' },

@@ -1,20 +1,24 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, FlatList, Pressable, Modal, Alert, Platform } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Pressable, Modal, Alert, Platform, Dimensions } from 'react-native';
+import { Ionicons, Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeContext';
-import { Card, Avatar, FAB, Input, Button, LoadingSpinner } from '../components';
+import { Avatar, Input, Button, LoadingSpinner } from '../components';
 import { useAuthStore } from '../stores/authStore';
 import { useTodosStore } from '../stores/todosStore';
 import { PRIORITIES } from '../config/constants';
 import RNDatePicker, { DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import type { Todo } from '../types';
 
-type Filter = 'active' | 'completed' | 'all';
+const { width } = Dimensions.get('window');
+
+type FilterType = 'All' | 'Mine' | 'High' | 'Completed';
 
 export function ToDoScreen({ navigation, route }: any) {
-  const { colors } = useTheme();
+  const { colors, theme } = useTheme();
   const { user, activeSpaceId } = useAuthStore();
-  const { todos, loading, fetchTodos, addTodo, updateTodo, deleteTodo, subscribe } = useTodosStore();
-  const [filter, setFilter] = useState<Filter>('active');
+  const { todos, loading, fetchTodos, addTodo, updateTodo, subscribe } = useTodosStore();
+  
+  const [filter, setFilter] = useState<FilterType>('All');
   const [modalVisible, setModalVisible] = useState(!!route.params?.openAdd);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -24,79 +28,27 @@ export function ToDoScreen({ navigation, route }: any) {
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [showTimePicker, setShowTimePicker] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [editing, setEditing] = useState<Todo | null>(null);
 
   useEffect(() => {
     fetchTodos(activeSpaceId as any);
   }, [activeSpaceId]);
+
   useEffect(() => {
     return subscribe(activeSpaceId as any, () => { });
   }, [activeSpaceId]);
 
-  const filtered = todos.filter((t) => {
-    if (filter === 'active') return !t.completed;
-    if (filter === 'completed') return t.completed;
-    return true;
+  const filteredTodos = todos.filter(t => {
+    if (filter === 'Completed') return t.completed;
+    if (t.completed && filter !== 'All') return false; 
+    if (filter === 'Mine') return t.authorId === user?.id;
+    if (filter === 'High') return t.priority === 'High';
+    return !t.completed;
   });
 
-  const openAdd = () => {
-    setEditing(null);
-    setTitle('');
-    setDescription('');
-    setPriority('Medium');
-    setDueDate(new Date().toISOString().split('T')[0]);
-    setDueTime(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }));
-    setModalVisible(true);
-  };
-
-  const onDateChange = (event: DateTimePickerEvent, selectedDate?: Date) => {
-    setShowDatePicker(false);
-    if (selectedDate) {
-      setDueDate(selectedDate.toISOString().split('T')[0]);
-    }
-  };
-
-  const onTimeChange = (event: DateTimePickerEvent, selectedTime?: Date) => {
-    setShowTimePicker(false);
-    if (selectedTime) {
-      const time = selectedTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
-      setDueTime(time);
-    }
-  };
-
-  const saveTask = async () => {
-    if (!title.trim() || !user) {
-      Alert.alert('Error', 'Please enter a title');
-      return;
-    }
-    setSaving(true);
-    const payload: any = editing
-      ? { title: title.trim(), description, priority, dueDate: dueDate || undefined, dueTime: dueTime || undefined }
-      : {
-        spaceId: activeSpaceId ?? "",
-        title: title.trim(),
-        description,
-        priority,
-        dueDate: dueDate || undefined,
-        dueTime: dueTime || undefined,
-        completed: false,
-        authorId: user.id,
-      };
-
-    try {
-      if (editing) {
-        await updateTodo(editing.id, payload);
-      } else {
-        await addTodo(payload);
-      }
-      setModalVisible(false);
-    } catch (e: any) {
-      console.error('Save Task Error:', e);
-      Alert.alert('Error', e?.message ?? 'Failed to save task');
-    } finally {
-      setSaving(false);
-    }
-  };
+  const completedTodos = todos.filter(t => t.completed);
+  const totalTasks = todos.length;
+  const doneTasks = completedTodos.length;
+  const progress = totalTasks > 0 ? (doneTasks / totalTasks) : 0;
 
   const toggleComplete = async (t: Todo) => {
     await updateTodo(t.id, {
@@ -106,115 +58,136 @@ export function ToDoScreen({ navigation, route }: any) {
     });
   };
 
-  const getDueStyle = (t: Todo) => {
-    if (!t.dueDate) return { color: colors.textSecondary };
-    const d = new Date(t.dueDate);
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    d.setHours(0, 0, 0, 0);
-    if (d < today) return { color: colors.error };
-    if (d.getTime() === today.getTime()) return { color: colors.warning };
-    return { color: colors.primary };
+  const saveTask = async () => {
+    if (!title.trim() || !user) return;
+    setSaving(true);
+    try {
+      await addTodo({
+        spaceId: activeSpaceId ?? "",
+        title: title.trim(),
+        description,
+        priority,
+        dueDate: dueDate || undefined,
+        dueTime: dueTime || undefined,
+        completed: false,
+        authorId: user.id,
+      });
+      setModalVisible(false);
+      setTitle('');
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const renderItem = ({ item }: { item: Todo }) => (
-    <Card style={[styles.taskCard, item.completed ? { opacity: 0.7 } : null]}>
-      <Pressable style={styles.taskRow} onPress={() => toggleComplete(item)}>
-        <View style={[styles.checkbox, item.completed && { backgroundColor: colors.primary }]}>
-          {item.completed && <Text style={styles.check}>✓</Text>}
-        </View>
-        <View style={styles.taskBody}>
-          <Text style={[styles.taskTitle, { color: colors.text }, item.completed && styles.strike]} numberOfLines={1}>
-            {item.title}
-          </Text>
-          <Text style={[styles.due, getDueStyle(item)]}>
-            {item.dueDate ? new Date(item.dueDate).toLocaleDateString() : 'No date'} {item.dueTime ?? ''}
-          </Text>
-          {item.completed && item.completedAt && (
-            <Text style={[styles.completedBy, { color: colors.textSecondary }]}>Completed by {item.expand?.completedBy?.name ?? 'Partner'}</Text>
+  const renderTask = (item: Todo) => {
+    const isDark = theme === 'dark';
+    const author = item.expand?.authorId ?? user;
+    
+    return (
+      <Pressable 
+        key={item.id} 
+        onPress={() => toggleComplete(item)}
+        style={[styles.taskCard, { backgroundColor: isDark ? '#242031' : '#FFFFFF' }]}
+      >
+        <View style={styles.taskRow}>
+          <View style={[styles.circle, { borderColor: isDark ? 'rgba(255,255,255,0.2)' : '#D1D5DB' }]}>
+            {item.completed && <Ionicons name="checkmark-circle" size={26} color="#10B981" style={styles.checkedIcon} />}
+          </View>
+          <View style={styles.taskContent}>
+            <Text style={[styles.taskTitle, { color: colors.text }]}>{item.title}</Text>
+            <View style={styles.taskMeta}>
+              <Text style={[styles.metaText, { color: colors.textSecondary }]}>@{author?.name?.split(' ')[0] ?? 'User'}</Text>
+              {item.dueDate && (
+                <View style={styles.metaRow}>
+                  <Feather name="calendar" size={12} color={colors.textSecondary} style={styles.metaIcon} />
+                  <Text style={[styles.metaText, { color: colors.textSecondary }]}>{item.dueDate.slice(5)}</Text>
+                </View>
+              )}
+            </View>
+          </View>
+          {item.priority === 'High' && !item.completed && (
+            <View style={styles.highBadge}>
+              <Text style={styles.highBadgeText}>High</Text>
+            </View>
           )}
         </View>
-        <Avatar user={item.expand?.authorId ?? user} size={28} />
       </Pressable>
-    </Card>
-  );
+    );
+  };
 
   if (loading && todos.length === 0) return <LoadingSpinner />;
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <Text style={[styles.title, { color: colors.text }]}>Our To-Dos</Text>
-      <View style={styles.tabs}>
-        {(['active', 'completed', 'all'] as const).map((f) => (
-          <Pressable
-            key={f}
-            onPress={() => setFilter(f)}
-            style={[styles.tab, filter === f && { borderBottomColor: colors.primary, borderBottomWidth: 2 }]}
-          >
-            <Text style={[styles.tabText, { color: colors.text }]}>{f.charAt(0).toUpperCase() + f.slice(1)}</Text>
-          </Pressable>
-        ))}
+      <View style={styles.header}>
+        <Text style={[styles.headerTitle, { color: colors.text }]}>To-Do</Text>
+        <Pressable onPress={() => setModalVisible(true)} style={styles.addBtn}>
+          <Ionicons name="add" size={28} color="#fff" />
+        </Pressable>
       </View>
-      {filtered.length === 0 ? (
-        <View style={styles.empty}>
-          <Text style={[styles.emptyText, { color: colors.textSecondary }]}>No tasks yet. Add one!</Text>
-        </View>
-      ) : (
-        <FlatList data={filtered} keyExtractor={(item) => item.id} renderItem={renderItem} contentContainerStyle={styles.list} />
-      )}
-      <FAB onPress={openAdd} icon="➕" />
 
-      <Modal visible={modalVisible} animationType="slide" transparent>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modal, { backgroundColor: colors.background }]}>
-            <Text style={[styles.modalTitle, { color: colors.text }]}>{editing ? 'Edit Task' : 'New Task'}</Text>
-            <Input label="Title" value={title} onChangeText={setTitle} placeholder="Task title" />
-            <Input label="Description" value={description} onChangeText={setDescription} placeholder="Optional" />
-            <View style={styles.priorityRow}>
-              {PRIORITIES.map((p) => (
-                <Button
-                  key={p}
-                  title={p}
-                  onPress={() => setPriority(p)}
-                  variant={priority === p ? 'primary' : 'outline'}
-                  style={styles.priorityBtn}
-                />
+      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+        {/* Progress Card */}
+        <View style={[styles.progressCard, { backgroundColor: theme === 'dark' ? '#242031' : '#FFFFFF' }]}>
+          <View style={styles.progressTop}>
+            <Text style={[styles.progressText, { color: colors.text }]}>{doneTasks}/{totalTasks} tasks done</Text>
+            <Text style={[styles.progressPercent, { color: '#10B981' }]}>{Math.round(progress * 100)}%</Text>
+          </View>
+          <View style={[styles.progressBarBg, { backgroundColor: theme === 'dark' ? '#2D293B' : '#F3F4F6' }]}>
+            <View style={[styles.progressBarFill, { width: `${progress * 100}%`, backgroundColor: '#10B981' }]} />
+          </View>
+        </View>
+
+        {/* Filter Chips */}
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filterBar}>
+          {(['All', 'Mine', 'High', 'Completed'] as FilterType[]).map((f) => (
+            <Pressable 
+              key={f} 
+              onPress={() => setFilter(f)}
+              style={[
+                styles.chip, 
+                { backgroundColor: theme === 'dark' ? '#242031' : '#E5E7EB' },
+                filter === f && { backgroundColor: '#10B981' }
+              ]}
+            >
+              <Text style={[styles.chipText, { color: theme === 'dark' ? '#9CA3AF' : '#6B7280' }, filter === f && { color: '#FFF' }]}>{f}</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+
+        {/* Task List */}
+        <View style={styles.taskList}>
+          {filteredTodos.map(renderTask)}
+        </View>
+
+        {/* Completed Section */}
+        {completedTodos.length > 0 && filter === 'All' && (
+          <View style={styles.completedSection}>
+            <View style={styles.completedHeader}>
+              <Ionicons name="checkmark-done" size={16} color={colors.textSecondary} />
+              <Text style={[styles.completedTitle, { color: colors.textSecondary }]}>COMPLETED ({doneTasks})</Text>
+            </View>
+            <View style={styles.taskList}>
+              {completedTodos.map((t) => (
+                <View key={t.id} style={[styles.completedCard, { backgroundColor: theme === 'dark' ? '#242031' : '#FFFFFF' }]}>
+                  <Ionicons name="checkmark-circle-outline" size={24} color="#10B981" />
+                  <Text style={[styles.completedText, { color: colors.textSecondary }]}>{t.title}</Text>
+                </View>
               ))}
             </View>
-            <Pressable onPress={() => setShowDatePicker(true)}>
-              <View pointerEvents="none">
-                <Input label="Due date" value={dueDate} placeholder="Select Date" />
-              </View>
-            </Pressable>
+          </View>
+        )}
+      </ScrollView>
 
-            <Pressable onPress={() => setShowTimePicker(true)}>
-              <View pointerEvents="none">
-                <Input label="Time" value={dueTime} placeholder="Select Time" />
-              </View>
-            </Pressable>
-
-            {showDatePicker && (
-              <RNDatePicker
-                value={dueDate ? new Date(dueDate) : new Date()}
-                mode="date"
-                display="default"
-                onChange={onDateChange}
-              />
-            )}
-
-            {showTimePicker && (
-              <RNDatePicker
-                value={new Date()}
-                mode="time"
-                display="default"
-                is24Hour={true}
-                onChange={onTimeChange}
-              />
-            )}
-
+      {/* Basic New Task Modal */}
+      <Modal visible={modalVisible} animationType="slide" transparent>
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modal, { backgroundColor: colors.surface }]}>
+            <Text style={[styles.modalTitle, { color: colors.text }]}>New Task</Text>
+            <Input value={title} onChangeText={setTitle} placeholder="What needs to be done?" />
             <View style={styles.modalActions}>
-              <Button title="Save Task" onPress={saveTask} disabled={saving} style={styles.saveBtn} />
-              <Button title="Cancel" onPress={() => setModalVisible(false)} variant="outline" style={styles.cancelBtn} />
+              <Button title="Save" onPress={saveTask} disabled={saving} style={{ flex: 1 }} />
+              <Button title="Cancel" onPress={() => setModalVisible(false)} variant="outline" style={{ flex: 1 }} />
             </View>
           </View>
         </View>
@@ -225,28 +198,87 @@ export function ToDoScreen({ navigation, route }: any) {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  title: { fontSize: 24, fontWeight: '700', margin: 16 },
-  tabs: { flexDirection: 'row', paddingHorizontal: 16, marginBottom: 12 },
-  tab: { paddingVertical: 8, marginRight: 16 },
-  tabText: { fontSize: 16, fontWeight: '500' },
-  list: { padding: 16, paddingBottom: 100 },
-  taskCard: { marginBottom: 8 },
-  taskRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  checkbox: { width: 24, height: 24, borderRadius: 12, borderWidth: 2, borderColor: '#ccc', justifyContent: 'center', alignItems: 'center' },
-  check: { color: '#fff', fontSize: 14, fontWeight: '700' },
-  taskBody: { flex: 1 },
-  taskTitle: { fontSize: 16, fontWeight: '600' },
-  strike: { textDecorationLine: 'line-through' },
-  due: { fontSize: 12, marginTop: 2 },
-  completedBy: { fontSize: 11, marginTop: 2 },
-  empty: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  emptyText: { fontSize: 16 },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingTop: 60,
+    marginBottom: 20,
+  },
+  headerTitle: { fontSize: 32, fontWeight: '800' },
+  addBtn: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: '#10B981',
+    justifyContent: 'center',
+    alignItems: 'center',
+    shadowColor: '#10B981',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  scroll: { paddingHorizontal: 20, paddingBottom: 100 },
+  progressCard: {
+    padding: 20,
+    borderRadius: 24,
+    marginBottom: 24,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.05,
+    shadowRadius: 10,
+    elevation: 2,
+  },
+  progressTop: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 12 },
+  progressText: { fontSize: 16, fontWeight: '700' },
+  progressPercent: { fontSize: 16, fontWeight: '700' },
+  progressBarBg: { height: 8, borderRadius: 4, overflow: 'hidden' },
+  progressBarFill: { height: '100%', borderRadius: 4 },
+  filterBar: { flexDirection: 'row', marginBottom: 24 },
+  chip: {
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    borderRadius: 12,
+    marginRight: 10,
+  },
+  chipText: { fontSize: 15, fontWeight: '700' },
+  taskList: { gap: 12 },
+  taskCard: {
+    padding: 16,
+    borderRadius: 20,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.05,
+    shadowRadius: 10,
+    elevation: 2,
+  },
+  taskRow: { flexDirection: 'row', alignItems: 'center' },
+  circle: { width: 32, height: 32, borderRadius: 16, borderWidth: 2, justifyContent: 'center', alignItems: 'center', marginRight: 16 },
+  checkedIcon: { position: 'absolute' },
+  taskContent: { flex: 1 },
+  taskTitle: { fontSize: 16, fontWeight: '700', marginBottom: 4 },
+  taskMeta: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  metaRow: { flexDirection: 'row', alignItems: 'center' },
+  metaIcon: { marginRight: 4 },
+  metaText: { fontSize: 13, fontWeight: '600' },
+  highBadge: { backgroundColor: '#FEE2E2', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8 },
+  highBadgeText: { color: '#EF4444', fontSize: 12, fontWeight: '800' },
+  completedSection: { marginTop: 32 },
+  completedHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 16 },
+  completedTitle: { fontSize: 13, fontWeight: '700', letterSpacing: 1 },
+  completedCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 16,
+    borderRadius: 16,
+    opacity: 0.6,
+  },
+  completedText: { fontSize: 15, fontWeight: '600', textDecorationLine: 'line-through' },
   modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
-  modal: { borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24, maxHeight: '90%' },
-  modalTitle: { fontSize: 20, fontWeight: '700', marginBottom: 16 },
-  priorityRow: { flexDirection: 'row', gap: 8, marginBottom: 12 },
-  priorityBtn: { flex: 1 },
-  saveBtn: { flex: 1 },
-  cancelBtn: { flex: 1 },
-  modalActions: { flexDirection: 'row', gap: 12, marginTop: 16 },
+  modal: { padding: 24, borderTopLeftRadius: 32, borderTopRightRadius: 32 },
+  modalTitle: { fontSize: 20, fontWeight: '800', marginBottom: 20 },
+  modalActions: { flexDirection: 'row', gap: 12, marginTop: 24 },
 });

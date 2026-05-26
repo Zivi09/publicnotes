@@ -1,16 +1,16 @@
 import { create } from 'zustand';
-import { pb } from '../lib/pocketbase';
+import { supabase } from '../lib/supabase';
 import type { Upload } from '../types';
 
 interface UploadsState {
   uploads: Upload[];
   loading: boolean;
   error: string | null;
-  fetchUploads: (spaceId: string) => Promise<void>;
-  addUpload: (data: Partial<Upload>, file: { uri: string; type?: string; name?: string } | File | Blob) => Promise<Upload>;
+  fetchUploads: (spaceId: string | null) => Promise<void>;
+  addUpload: (data: Partial<Upload>, file: { uri: string; type?: string; name?: string }) => Promise<Upload | null>;
   updateUpload: (id: string, data: Partial<Upload>) => Promise<void>;
   deleteUpload: (id: string) => Promise<void>;
-  subscribe: (spaceId: string) => () => void;
+  subscribe: (spaceId: string | null) => () => void;
 }
 
 export const useUploadsStore = create<UploadsState>((set, get) => ({
@@ -21,64 +21,142 @@ export const useUploadsStore = create<UploadsState>((set, get) => ({
   fetchUploads: async (spaceId) => {
     set({ loading: true, error: null });
     try {
-      const userId = pb.authStore.model?.id;
-      const filter = spaceId
-        ? `spaceId = "${spaceId}"`
-        : `spaceId = "" && (authorId = "${userId}" || sharedWith ~ "${userId}")`;
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) return;
 
-      const list = await pb.collection('uploads').getFullList<Upload>({
-        filter,
-        sort: '-created',
-        expand: 'authorId,sharedWith',
-      });
-      set({ uploads: list, loading: false });
+      let query = supabase
+        .from('uploads')
+        .select(`*, author:users!author_id(*)`);
+
+      if (spaceId) {
+        query = query.eq('space_id', spaceId);
+      } else {
+        query = query.eq('author_id', user.id).is('space_id', null);
+      }
+
+      const { data, error } = await query.order('created_at', { ascending: false });
+      
+      if (error) throw error;
+      
+      const list = (data || []).map((u: any) => ({
+        ...u,
+        id: u.id,
+        authorId: u.author_id,
+        spaceId: u.space_id,
+        imageUrl: u.image_url,
+        created: u.created_at,
+      }));
+
+      set({ uploads: list as any, loading: false });
     } catch (e: any) {
       set({ error: e?.message ?? 'Failed to load uploads', loading: false });
     }
   },
 
   addUpload: async (data, file) => {
-    const formData = new FormData();
-    formData.append('spaceId', data.spaceId!);
-    formData.append('title', data.title!);
-    formData.append('category', data.category!);
-    formData.append('authorId', data.authorId!);
-    if (data.description) formData.append('description', data.description);
-    if (typeof file === 'object' && 'uri' in file) {
-      formData.append('image', file as any);
-    } else {
-      formData.append('image', file);
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) return null;
+
+      const fileExt = file.name?.split('.').pop() || 'jpg';
+      const fileName = `${Math.random()}.${fileExt}`;
+      const filePath = `${user.id}/${fileName}`;
+
+      const formData = new FormData();
+      formData.append('file', file as any);
+
+      const { error: uploadError } = await supabase.storage
+        .from('uploads')
+        .upload(filePath, formData);
+
+      if (uploadError) throw uploadError;
+
+      const { data: { publicUrl } } = supabase.storage
+        .from('uploads')
+        .getPublicUrl(filePath);
+
+      const { data: newUpload, error: insertError } = await supabase
+        .from('uploads')
+        .insert({
+          title: data.title,
+          category: data.category,
+          image_url: publicUrl,
+          space_id: data.spaceId || null,
+          author_id: user.id,
+        })
+        .select()
+        .single();
+
+      if (insertError) throw insertError;
+      
+      const record = {
+        ...newUpload,
+        id: newUpload.id,
+        authorId: newUpload.author_id,
+        spaceId: newUpload.space_id,
+        imageUrl: newUpload.image_url,
+        created: newUpload.created_at,
+      } as any;
+
+      set((s) => ({ uploads: [record, ...s.uploads] }));
+      return record;
+    } catch (err) {
+      console.error('Add upload error:', err);
+      return null;
     }
-    const record = await pb.collection('uploads').create<Upload>(formData as any, {
-      expand: 'authorId,sharedWith',
-    });
-    set((s) => ({ uploads: [record, ...s.uploads] }));
-    return record;
   },
 
   updateUpload: async (id, data) => {
-    const updated = await pb.collection('uploads').update<Upload>(id, data as any, {
-      expand: 'authorId,sharedWith',
-    });
-    set((s) => ({ uploads: s.uploads.map((u) => (u.id === id ? { ...u, ...updated } : u)) }));
+    try {
+      const { data: updated, error } = await supabase
+        .from('uploads')
+        .update(data)
+        .eq('id', id)
+        .select()
+        .single();
+
+      if (error) throw error;
+
+      const updatedRecord = {
+        ...updated,
+        id: updated.id,
+        authorId: updated.author_id,
+        spaceId: updated.space_id,
+        imageUrl: updated.image_url,
+        created: updated.created_at,
+      } as any;
+
+      set((s) => ({ uploads: s.uploads.map((u) => (u.id === id ? updatedRecord : u)) }));
+    } catch (err) {
+      console.error('Update upload error:', err);
+    }
   },
 
   deleteUpload: async (id) => {
-    await pb.collection('uploads').delete(id);
+    await supabase.from('uploads').delete().eq('id', id);
     set((s) => ({ uploads: s.uploads.filter((u) => u.id !== id) }));
   },
 
   subscribe: (spaceId) => {
-    const userId = pb.authStore.model?.id;
-    const unsubPromise = pb.collection('uploads').subscribe('*', (e) => {
-      const isRelevant = spaceId
-        ? e.record.spaceId === spaceId
-        : e.record.spaceId === "" && (e.record.authorId === userId || e.record.sharedWith?.includes(userId));
+    const channel = supabase
+      .channel(`uploads_space_${spaceId || 'personal'}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'uploads',
+          filter: spaceId ? `space_id=eq.${spaceId}` : `space_id=is.null`,
+        },
+        () => {
+          get().fetchUploads(spaceId);
+        }
+      )
+      .subscribe();
 
-      if (isRelevant) {
-        get().fetchUploads(spaceId);
-      }
-    });
-    return () => { unsubPromise.then(unsub => unsub()); };
+    return () => {
+      supabase.removeChannel(channel);
+    };
   },
 }));
+

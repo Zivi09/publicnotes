@@ -43,6 +43,14 @@ export function SettingsScreen({ navigation }: any) {
         <Button title="Edit Profile" onPress={() => { }} variant="outline" style={styles.editBtn} />
       </Card>
 
+      <Text style={[styles.sectionTitle, { color: colors.text }]}>Spaces</Text>
+      <Card>
+        <Pressable onPress={() => navigation.navigate('YourSpaces')} style={styles.row}>
+          <Text style={[styles.rowLabel, { color: colors.text }]}>Manage Spaces</Text>
+          <Text style={{ color: colors.textSecondary }}>→</Text>
+        </Pressable>
+      </Card>
+
       <Text style={[styles.sectionTitle, { color: colors.text }]}>Appearance</Text>
       <Card>
         <View style={styles.row}>

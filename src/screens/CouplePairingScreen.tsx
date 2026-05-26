@@ -3,18 +3,19 @@ import { View, Text, StyleSheet, ScrollView } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { useTheme } from '../theme/ThemeContext';
 import { Input, Button, Card } from '../components';
-import { pb } from '../lib/pocketbase';
+import { supabase } from '../lib/supabase';
 import { useAuthStore } from '../stores/authStore';
 
 function generateCode(): string {
   return Math.floor(100000 + Math.random() * 900000).toString();
 }
 
-export function CouplePairingScreen({ route }: any) {
+export function CouplePairingScreen({ route, navigation }: any) {
   const { colors } = useTheme();
   const { user, refreshAuth } = useAuthStore();
+  const initialStep = route.params?.initialStep as 'create' | 'join' | undefined;
 
-  const [step, setStep] = useState<'choose' | 'create' | 'join'>('choose');
+  const [step, setStep] = useState<'choose' | 'create' | 'join'>(initialStep ?? 'choose');
   const [spaceName, setSpaceName] = useState('');
   const [code, setCode] = useState('');
   const [joinCode, setJoinCode] = useState('');
@@ -31,23 +32,28 @@ export function CouplePairingScreen({ route }: any) {
     setError('');
     try {
       let inviteCode = generateCode();
-      // Ensure unique invite code
-      let existing = await pb.collection('spaces').getFirstListItem(`inviteCode = "${inviteCode}"`).catch(() => null);
-      while (existing) {
-        inviteCode = generateCode();
-        existing = await pb.collection('spaces').getFirstListItem(`inviteCode = "${inviteCode}"`).catch(() => null);
-      }
+      
+      const { data: space, error: spaceError } = await supabase
+        .from('spaces')
+        .insert({
+          name: spaceName.trim(),
+          invite_code: inviteCode,
+          owner_id: user.id,
+          type: 'Couple'
+        })
+        .select()
+        .single();
 
-      const space = await pb.collection('spaces').create({
-        name: spaceName.trim(),
-        inviteCode,
-        owner: user.id,
-        members: [user.id],
-        type: 'Couple'
+      if (spaceError) throw spaceError;
+
+      // Add as member
+      await supabase.from('space_members').insert({
+        space_id: space.id,
+        user_id: user.id
       });
 
-      // Update user's spaceId
-      await pb.collection('users').update(user.id, { spaceId: space.id });
+      // Update user's active space
+      await supabase.from('users').update({ space_id: space.id }).eq('id', user.id);
 
       setCode(inviteCode);
       setStep('create');
@@ -68,18 +74,26 @@ export function CouplePairingScreen({ route }: any) {
     setLoading(true);
     setError('');
     try {
-      const space = await pb.collection('spaces').getFirstListItem(`inviteCode = "${joinCode.trim()}"`);
+      const { data: space, error: spaceError } = await supabase
+        .from('spaces')
+        .select('*')
+        .eq('invite_code', joinCode.trim())
+        .single();
 
-      // Update the space members array
-      const currentMembers = space.members || [];
-      if (!currentMembers.includes(user.id)) {
-        await pb.collection('spaces').update(space.id, {
-          'members+': [user.id] // PocketBase 0.23+ syntax for adding to array
+      if (spaceError || !space) throw new Error('Invalid or expired code');
+
+      // Add to space_members
+      const { error: memberError } = await supabase
+        .from('space_members')
+        .upsert({
+          space_id: space.id,
+          user_id: user.id
         });
-      }
 
-      // Update user's spaceId
-      await pb.collection('users').update(user.id, { spaceId: space.id });
+      if (memberError) throw memberError;
+
+      // Update user's active space
+      await supabase.from('users').update({ space_id: space.id }).eq('id', user.id);
 
       await refreshAuth();
       setPaired(true);
@@ -90,6 +104,7 @@ export function CouplePairingScreen({ route }: any) {
     }
   };
 
+
   const copyCode = () => {
     Clipboard.setStringAsync(code);
   };
@@ -99,7 +114,7 @@ export function CouplePairingScreen({ route }: any) {
       <View style={[styles.centered, { backgroundColor: colors.background }]}>
         <Text style={styles.emoji}>🏠</Text>
         <Text style={[styles.title, { color: colors.primary }]}>Welcome to your new Space!</Text>
-        <Button title="Continue" onPress={() => refreshAuth()} style={styles.btn} />
+        <Button title="Continue" onPress={async () => { await refreshAuth(); navigation.navigate('Main'); }} style={styles.btn} />
       </View>
     );
   }
@@ -119,6 +134,9 @@ export function CouplePairingScreen({ route }: any) {
           <Text style={[styles.cardTitle, { color: colors.text }]}>Join a Space</Text>
           <Text style={[styles.cardSub, { color: colors.textSecondary }]}>Enter a code shared by someone else</Text>
         </Card>
+        {initialStep && (
+          <Button title="Back to Your Spaces" onPress={() => navigation.navigate('YourSpaces')} variant="outline" style={styles.btn} />
+        )}
       </ScrollView>
     );
   }
@@ -136,7 +154,7 @@ export function CouplePairingScreen({ route }: any) {
             <Text style={[styles.codeText, { color: colors.primary }]}>{code}</Text>
           </View>
           <Button title="Copy Code" onPress={copyCode} variant="secondary" style={styles.btn} />
-          <Button title="Go to Dashboard" onPress={() => refreshAuth()} style={styles.btn} />
+          <Button title="Go to Dashboard" onPress={async () => { await refreshAuth(); navigation.navigate('Main'); }} style={styles.btn} />
         </ScrollView>
       );
     }
@@ -155,7 +173,7 @@ export function CouplePairingScreen({ route }: any) {
         />
         {error ? <Text style={[styles.err, { color: colors.error }]}>{error}</Text> : null}
         <Button title="Create Space" onPress={createSpace} disabled={loading} style={styles.btn} />
-        <Button title="Back" onPress={() => setStep('choose')} variant="outline" style={styles.btn} />
+        <Button title="Back" onPress={() => (initialStep ? navigation.navigate('YourSpaces') : setStep('choose'))} variant="outline" style={styles.btn} />
       </ScrollView>
     );
   }
@@ -175,7 +193,7 @@ export function CouplePairingScreen({ route }: any) {
       />
       {error ? <Text style={[styles.err, { color: colors.error }]}>{error}</Text> : null}
       <Button title="Join Space" onPress={joinSpace} disabled={loading} style={styles.btn} />
-      <Button title="Back" onPress={() => setStep('choose')} variant="outline" style={styles.btn} />
+      <Button title="Back" onPress={() => (initialStep ? navigation.navigate('YourSpaces') : setStep('choose'))} variant="outline" style={styles.btn} />
     </ScrollView>
   );
 }

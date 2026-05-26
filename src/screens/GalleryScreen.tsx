@@ -6,8 +6,6 @@ import { useTheme } from '../theme/ThemeContext';
 import { Card, FAB, EmptyState, LoadingSpinner, CategoryPill } from '../components';
 import { useAuthStore } from '../stores/authStore';
 import { useUploadsStore } from '../stores/uploadsStore';
-import { getFileUrl } from '../lib/pocketbase';
-import { pb } from '../lib/pocketbase';
 import { UPLOAD_CATEGORIES } from '../config/constants';
 import type { Upload } from '../types';
 
@@ -46,9 +44,10 @@ export function GalleryScreen({ navigation }: any) {
     }
   };
 
-  const getImageUrl = (u: Upload) => getFileUrl({ id: u.id, collectionId: 'uploads' } as any, u.image);
+  const getImageUrl = (u: Upload) => (u as any).imageUrl || u.image;
 
   if (loading && uploads.length === 0) return <LoadingSpinner />;
+
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
