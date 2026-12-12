@@ -1,383 +1,436 @@
 import React, { useEffect, useCallback } from 'react';
-import { View, Text, StyleSheet, ScrollView, RefreshControl, Pressable, Modal, Dimensions } from 'react-native';
-import { Ionicons, MaterialCommunityIcons, Feather, FontAwesome5 } from '@expo/vector-icons';
+import { View, Text, StyleSheet, ScrollView, RefreshControl, Pressable } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeContext';
-import { Avatar, Button } from '../components';
+import { AmbientBackdrop, Avatar, GlassSurface } from '../components';
 import { useAuthStore } from '../stores/authStore';
 import { useTodosStore } from '../stores/todosStore';
 import { useNotesStore } from '../stores/notesStore';
-import { useShoppingStore } from '../stores/shoppingStore';
 import { useUploadsStore } from '../stores/uploadsStore';
 import { useMemosStore } from '../stores/memosStore';
-
-const { width } = Dimensions.get('window');
+import { LOCAL_GUEST_ID } from '../lib/storage';
 
 function getGreeting(): string {
   const h = new Date().getHours();
-  if (h < 12) return 'Good morning,';
-  if (h < 18) return 'Good afternoon,';
-  return 'Good evening,';
+  if (h < 12) return 'Good morning';
+  if (h < 18) return 'Good afternoon';
+  return 'Good evening';
+}
+
+function getFormattedDate(): string {
+  return new Date().toLocaleDateString(undefined, {
+    weekday: 'long',
+    month: 'short',
+    day: 'numeric',
+  });
 }
 
 export function HomeScreen({ navigation }: any) {
-  const { colors, theme, toggleTheme } = useTheme();
-  const { user, space, mySpaces, activeSpaceId, setActiveSpace, refreshAuth } = useAuthStore();
-  const { todos, fetchTodos } = useTodosStore();
+  const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
+
+  const { user, isGuest, space, activeSpaceId, pendingSyncCount, syncNow, refreshAuth } =
+    useAuthStore();
+  const { todos, fetchTodos, updateTodo } = useTodosStore();
   const { notes, fetchNotes } = useNotesStore();
-  const { items: shoppingItems, fetchItems: fetchShopping } = useShoppingStore();
   const { uploads, fetchUploads } = useUploadsStore();
   const { memos, fetchMemos } = useMemosStore();
-  
-  const [refreshing, setRefreshing] = React.useState(false);
-  const [pickerVisible, setPickerVisible] = React.useState(false);
 
-  useEffect(() => {
-    onRefresh();
-  }, [activeSpaceId]);
+  const [refreshing, setRefreshing] = React.useState(false);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
       await Promise.all([
-        fetchTodos(activeSpaceId as any),
-        fetchNotes(activeSpaceId as any),
-        fetchShopping(activeSpaceId as any),
-        fetchUploads(activeSpaceId as any),
-        fetchMemos(activeSpaceId as any),
-        refreshAuth(),
+        fetchTodos(activeSpaceId),
+        fetchNotes(activeSpaceId),
+        fetchUploads(activeSpaceId),
+        fetchMemos(activeSpaceId),
+        isGuest ? Promise.resolve() : refreshAuth(),
       ]);
     } finally {
       setRefreshing(false);
     }
+  }, [activeSpaceId, isGuest]);
+
+  useEffect(() => {
+    onRefresh();
   }, [activeSpaceId]);
 
-  const urgentTodos = todos.filter(t => !t.completed && t.priority === 'High').slice(0, 2);
-  const pendingTodosCount = todos.filter(t => !t.completed).length;
+  const urgentTodos = todos.filter((t) => !t.completed).slice(0, 3);
+  const pendingTodosCount = todos.filter((t) => !t.completed).length;
+  const recentNotes = notes.slice(0, 2);
+  const latestMemo = memos.length > 0 ? memos[memos.length - 1] : null;
+
+  const firstName = user?.name?.split(' ')[0];
+  const greetingLine = firstName ? `${getGreeting()}, ${firstName}` : getGreeting();
+  const spaceLabel = space ? space.name : 'Personal Space';
+  const currentUserId = user?.id || LOCAL_GUEST_ID;
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <AmbientBackdrop />
       <ScrollView
-        contentContainerStyle={styles.scroll}
+        contentContainerStyle={[
+          styles.scroll,
+          { paddingTop: Math.max(insets.top + 16, 52), paddingBottom: 155 },
+        ]}
         showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[colors.primary]} />}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[colors.primary]} />
+        }
       >
-        {/* Header Section */}
+        {/* Warm Editorial Header */}
         <View style={styles.header}>
-          <View>
-            <Text style={[styles.greetingSub, { color: colors.textSecondary }]}>{getGreeting()}</Text>
-            <View style={styles.welcomeRow}>
-              <Text style={[styles.greeting, { color: colors.text }]}>{user?.name?.split(' ')[0] ?? 'Alex'}</Text>
-              <Text style={styles.wave}>👋</Text>
-            </View>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.dateLabel, { color: colors.textSecondary }]}>
+              {getFormattedDate()}
+            </Text>
+            <Text style={[styles.greeting, { color: colors.text }]}>{greetingLine}</Text>
           </View>
-          <View style={styles.headerActions}>
-            <Pressable 
-              onPress={() => setPickerVisible(true)} 
-              style={[styles.spaceBadge, { backgroundColor: theme === 'dark' ? '#2D293B' : '#F3F4F6' }]}
-            >
-              <Text style={styles.spaceIcon}>👨‍❤️‍👨</Text>
-              <Text style={[styles.spaceName, { color: colors.text }]}>{space?.name ?? 'Alex & Jamie'}</Text>
-              <Ionicons name="chevron-down" size={14} color={colors.textSecondary} />
-            </Pressable>
-            <Pressable style={[styles.notifBtn, { backgroundColor: theme === 'dark' ? '#2D293B' : '#F3F4F6' }]}>
-              <Ionicons name="notifications-outline" size={22} color={colors.text} />
-              <View style={[styles.notifBadge, { backgroundColor: colors.primary }]} />
-            </Pressable>
-          </View>
-        </View>
-
-        {/* Sync Status Banner */}
-        <View style={[styles.syncBanner, { backgroundColor: theme === 'dark' ? 'rgba(16, 185, 129, 0.1)' : '#ECFDF5', borderColor: 'rgba(16, 185, 129, 0.2)' }]}>
-          <View style={styles.syncLeft}>
-            <Ionicons name="sync-outline" size={18} color="#10B981" style={styles.syncIcon} />
-            <Text style={[styles.syncText, { color: '#10B981' }]}>Real-time sync active • Last updated just now</Text>
-          </View>
-          <View style={[styles.syncDot, { backgroundColor: '#10B981' }]} />
-        </View>
-
-        {/* Quick Access Grid */}
-        <View style={styles.quickGrid}>
-          <QuickItem 
-             icon={<Ionicons name="document-text-outline" size={24} color="#7C4DFF" />}
-             label="Notes" 
-             onPress={() => navigation.navigate('Notes')}
-             theme={theme}
-          />
-          <QuickItem 
-             icon={<Ionicons name="checkbox-outline" size={24} color="#10B981" />}
-             label="ToDo" 
-             onPress={() => navigation.navigate('ToDo')}
-             theme={theme}
-          />
-          <QuickItem 
-             icon={<Ionicons name="chatbubble-outline" size={24} color="#F59E0B" />}
-             label="Memos" 
-             onPress={() => navigation.navigate('Memos')}
-             theme={theme}
-          />
-          <QuickItem 
-             icon={<Ionicons name="image-outline" size={24} color="#E91E8C" />}
-             label="Gallery" 
-             onPress={() => navigation.navigate('Gallery')}
-             theme={theme}
-          />
-        </View>
-
-        {/* Urgent Section */}
-        <View style={styles.sectionHeader}>
-          <View style={styles.sectionTitleRow}>
-            <Ionicons name="alert-circle-outline" size={20} color={colors.error} />
-            <Text style={[styles.sectionTitle, { color: colors.text }]}>Urgent</Text>
-          </View>
-          <Pressable onPress={() => navigation.navigate('ToDo')}>
-            <Text style={[styles.seeAll, { color: colors.primary }]}>See all</Text>
+          <Pressable onPress={() => navigation.navigate('Settings')} hitSlop={8}>
+            <Avatar user={user} size={42} showBorder={false} />
           </Pressable>
         </View>
 
-        <View style={styles.urgentList}>
+        {/* Unified Liquid Glass Space Card */}
+        <GlassSurface borderRadius={26} style={styles.heroCard} contentStyle={styles.heroInner}>
+          <View style={styles.heroTopRow}>
+            <Pressable
+              onPress={() => navigation.navigate('YourSpaces')}
+              style={styles.heroSpaceBtn}
+            >
+              <View style={[styles.heroIconBadge, { backgroundColor: colors.primaryLight }]}>
+                <Ionicons
+                  name={space ? 'people-outline' : 'person-outline'}
+                  size={18}
+                  color={colors.primary}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.heroSpaceTitle, { color: colors.text }]} numberOfLines={1}>
+                  {spaceLabel}
+                </Text>
+                <Text style={[styles.heroSpaceSub, { color: colors.textSecondary }]}>
+                  {isGuest
+                    ? 'Private on this device · Tap to switch or sign in'
+                    : space
+                    ? `${space.type} · ${space.members?.length || 1} member${
+                        (space.members?.length || 1) === 1 ? '' : 's'
+                      }`
+                    : 'Private · Cloud sync enabled'}
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
+            </Pressable>
+          </View>
+
+          <View style={[styles.heroDivider, { backgroundColor: colors.border }]} />
+
+          <View style={styles.quietStatsRow}>
+            <Pressable onPress={() => navigation.navigate('Notes')} style={styles.quietStat}>
+              <Text style={[styles.quietStatNum, { color: colors.text }]}>{notes.length}</Text>
+              <Text style={[styles.quietStatLabel, { color: colors.textSecondary }]}>Notes</Text>
+            </Pressable>
+            <Pressable onPress={() => navigation.navigate('ToDo')} style={styles.quietStat}>
+              <Text style={[styles.quietStatNum, { color: colors.text }]}>{pendingTodosCount}</Text>
+              <Text style={[styles.quietStatLabel, { color: colors.textSecondary }]}>Reminders</Text>
+            </Pressable>
+            <Pressable onPress={() => navigation.navigate('Memos')} style={styles.quietStat}>
+              <Text style={[styles.quietStatNum, { color: colors.text }]}>{memos.length}</Text>
+              <Text style={[styles.quietStatLabel, { color: colors.textSecondary }]}>Memos</Text>
+            </Pressable>
+            <Pressable onPress={() => navigation.navigate('Gallery')} style={styles.quietStat}>
+              <Text style={[styles.quietStatNum, { color: colors.text }]}>{uploads.length}</Text>
+              <Text style={[styles.quietStatLabel, { color: colors.textSecondary }]}>Photos</Text>
+            </Pressable>
+          </View>
+
+          {(isGuest || pendingSyncCount > 0) && (
+            <Pressable
+              onPress={() => (isGuest ? navigation.navigate('Login') : syncNow())}
+              style={[styles.subtleSyncRow, { backgroundColor: colors.surfaceVariant }]}
+            >
+              <Ionicons
+                name={isGuest ? 'cloud-offline-outline' : 'sync-outline'}
+                size={15}
+                color={isGuest ? colors.textSecondary : colors.warning}
+              />
+              <Text style={[styles.subtleSyncText, { color: colors.textSecondary }]}>
+                {isGuest
+                  ? 'Sign in anytime to back up & share spaces'
+                  : `${pendingSyncCount} change(s) waiting to sync · Tap to retry`}
+              </Text>
+            </Pressable>
+          )}
+        </GlassSurface>
+
+        {/* Upcoming Reminders */}
+        <View style={styles.sectionHeader}>
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>Up Next</Text>
+          <Pressable onPress={() => navigation.navigate('ToDo')}>
+            <Text style={[styles.seeAll, { color: colors.primary }]}>All reminders</Text>
+          </Pressable>
+        </View>
+
+        <View style={styles.sectionBody}>
           {urgentTodos.length > 0 ? (
             urgentTodos.map((t) => (
-              <Pressable key={t.id} style={[styles.urgentCard, { backgroundColor: theme === 'dark' ? '#242031' : '#FFFFFF' }]}>
-                <View style={styles.urgentLeft}>
-                  <View style={[styles.statusDot, { backgroundColor: colors.error }]} />
-                  <Text style={[styles.urgentText, { color: colors.text }]} numberOfLines={1}>{t.title}</Text>
+              <Pressable
+                key={t.id}
+                onPress={() =>
+                  updateTodo(t.id, {
+                    completed: true,
+                    completedBy: currentUserId,
+                    completedAt: new Date().toISOString(),
+                  })
+                }
+                style={[
+                  styles.reminderRow,
+                  { backgroundColor: colors.surface, borderColor: colors.border },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.checkCircle,
+                    {
+                      borderColor:
+                        t.priority === 'High' ? colors.primary : colors.textSecondary,
+                    },
+                  ]}
+                />
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.reminderTitle, { color: colors.text }]} numberOfLines={1}>
+                    {t.title}
+                  </Text>
+                  {t.dueDate ? (
+                    <Text style={[styles.reminderMeta, { color: colors.textSecondary }]}>
+                      {t.dueDate}
+                      {t.dueTime ? ` at ${t.dueTime}` : ''}
+                    </Text>
+                  ) : null}
                 </View>
-                <Text style={[styles.urgentDate, { color: colors.error }]}>02-28</Text>
+                {t.priority === 'High' && (
+                  <View style={[styles.priorityPill, { backgroundColor: colors.primaryLight }]}>
+                    <Text style={[styles.priorityPillText, { color: colors.primary }]}>Focus</Text>
+                  </View>
+                )}
               </Pressable>
             ))
           ) : (
-             <Pressable style={[styles.urgentCard, { backgroundColor: theme === 'dark' ? '#242031' : '#FFFFFF' }]}>
-                <View style={styles.urgentLeft}>
-                  <View style={[styles.statusDot, { backgroundColor: colors.error }]} />
-                  <Text style={[styles.urgentText, { color: colors.text }]}>Book anniversary restaurant</Text>
-                </View>
-                <Text style={[styles.urgentDate, { color: colors.error }]}>02-28</Text>
-              </Pressable>
+            <Pressable
+              onPress={() => navigation.navigate('ToDo', { openAdd: Date.now() })}
+              style={[
+                styles.calmEmptyCard,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}
+            >
+              <Text style={[styles.calmEmptyText, { color: colors.textSecondary }]}>
+                All caught up. Tap to add a reminder.
+              </Text>
+            </Pressable>
           )}
         </View>
 
-        {/* Stats Row */}
-        <View style={styles.statsRow}>
-          <StatBox icon={<Ionicons name="document-text" size={20} color="#7C4DFF" />} value={notes.length} label="Notes" theme={theme} />
-          <StatBox icon={<Ionicons name="checkbox" size={20} color="#F59E0B" />} value={pendingTodosCount} label="Pending" theme={theme} />
-          <StatBox icon={<Ionicons name="cart" size={20} color="#10B981" />} value={shoppingItems.length} label="Shopping" theme={theme} />
-        </View>
-
-        {/* Recent Memos */}
+        {/* Recent Notes */}
         <View style={styles.sectionHeader}>
-          <View style={styles.sectionTitleRow}>
-            <Ionicons name="chatbubbles-outline" size={20} color="#F59E0B" />
-            <Text style={[styles.sectionTitle, { color: colors.text }]}>Recent Memos</Text>
-          </View>
-          <Pressable onPress={() => navigation.navigate('Memos')}>
-            <Text style={[styles.seeAll, { color: colors.primary }]}>See all</Text>
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>Recent Notes</Text>
+          <Pressable onPress={() => navigation.navigate('Notes')}>
+            <Text style={[styles.seeAll, { color: colors.primary }]}>All notes</Text>
           </Pressable>
         </View>
 
-        <View style={styles.memoList}>
-          <MemoItem 
-            user={{ name: 'Jamie', initials: 'JM' }}
-            time="09:15 AM"
-            content="Just booked the tickets! 🎉 Can't wait for our trip!"
-            theme={theme}
-            colors={colors}
-          />
-          <MemoItem 
-            user={{ name: 'Alex', initials: 'AJ' }}
-            time="10:30 AM"
-            content="Don't forget we have dinner with my parents on Sun..."
-            theme={theme}
-            colors={colors}
-          />
+        <View style={styles.sectionBody}>
+          {recentNotes.length > 0 ? (
+            recentNotes.map((n) => (
+              <Pressable
+                key={n.id}
+                onPress={() => navigation.navigate('NoteDetail', { note: n })}
+                style={[
+                  styles.noteRowCard,
+                  { backgroundColor: colors.surface, borderColor: colors.border },
+                ]}
+              >
+                <View style={styles.noteRowHeader}>
+                  <Text style={[styles.noteRowTitle, { color: colors.text }]} numberOfLines={1}>
+                    {n.emoji ? `${n.emoji} ` : ''}
+                    {n.title}
+                  </Text>
+                  <Text style={[styles.noteRowTag, { color: colors.textSecondary }]}>
+                    {n.category || 'Personal'}
+                  </Text>
+                </View>
+                {n.content ? (
+                  <Text
+                    style={[styles.noteRowBody, { color: colors.textSecondary }]}
+                    numberOfLines={2}
+                  >
+                    {n.content}
+                  </Text>
+                ) : null}
+              </Pressable>
+            ))
+          ) : (
+            <Pressable
+              onPress={() => navigation.navigate('NoteDetail', {})}
+              style={[
+                styles.calmEmptyCard,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}
+            >
+              <Text style={[styles.calmEmptyText, { color: colors.textSecondary }]}>
+                Capture a thought or plan — tap to write a note.
+              </Text>
+            </Pressable>
+          )}
+        </View>
+
+        {/* Latest Memo */}
+        <View style={styles.sectionHeader}>
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>Latest Memo</Text>
+          <Pressable onPress={() => navigation.navigate('Memos')}>
+            <Text style={[styles.seeAll, { color: colors.primary }]}>Open stream</Text>
+          </Pressable>
+        </View>
+
+        <View style={styles.sectionBody}>
+          {latestMemo ? (
+            <Pressable
+              onPress={() => navigation.navigate('Memos')}
+              style={[
+                styles.noteRowCard,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}
+            >
+              <View style={styles.noteRowHeader}>
+                <Text style={[styles.memoAuthor, { color: colors.primary }]}>
+                  {latestMemo.author?.name?.split(' ')[0] ||
+                    (latestMemo.authorId === currentUserId ? 'You' : 'Member')}
+                </Text>
+                <Text style={[styles.noteRowTag, { color: colors.textSecondary }]}>
+                  {new Date(latestMemo.created).toLocaleTimeString([], {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}
+                </Text>
+              </View>
+              <Text style={[styles.noteRowBody, { color: colors.text }]} numberOfLines={3}>
+                {latestMemo.content}
+              </Text>
+            </Pressable>
+          ) : (
+            <Pressable
+              onPress={() => navigation.navigate('Memos', { focusInput: Date.now() })}
+              style={[
+                styles.calmEmptyCard,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}
+            >
+              <Text style={[styles.calmEmptyText, { color: colors.textSecondary }]}>
+                Leave a quick memo for yourself or your space.
+              </Text>
+            </Pressable>
+          )}
         </View>
       </ScrollView>
-
-      {/* Space Picker Modal */}
-      <Modal visible={pickerVisible} transparent animationType="fade">
-        <View style={styles.modalWrapper}>
-          <Pressable style={[StyleSheet.absoluteFill, styles.backdrop]} onPress={() => setPickerVisible(false)} />
-          <View style={[styles.pickerCard, { backgroundColor: colors.surface }]}>
-            <Text style={[styles.pickerTitle, { color: colors.text }]}>Switch Space</Text>
-            <Pressable
-              onPress={() => { setActiveSpace(null); setPickerVisible(false); }}
-              style={[styles.pickerItem, !activeSpaceId && { backgroundColor: theme === 'dark' ? '#2D293B' : '#F3F4F6' }]}
-            >
-              <Text style={{ color: colors.text }}>👤 Personal Space</Text>
-            </Pressable>
-            {mySpaces.map(s => (
-              <Pressable
-                key={s.id}
-                onPress={() => { setActiveSpace(s.id); setPickerVisible(false); }}
-                style={[styles.pickerItem, activeSpaceId === s.id && { backgroundColor: theme === 'dark' ? '#2D293B' : '#F3F4F6' }]}
-              >
-                <Text style={{ color: colors.text }}>🏠 {s.name}</Text>
-              </Pressable>
-            ))}
-            <Pressable onPress={() => { setPickerVisible(false); navigation.navigate('YourSpaces'); }} style={styles.pickerItem}>
-              <Text style={{ color: colors.primary }}>+ Create or Join Space</Text>
-            </Pressable>
-            <Button title="Close" onPress={() => setPickerVisible(false)} style={{ marginTop: 8 }} />
-          </View>
-        </View>
-      </Modal>
-    </View>
-  );
-}
-
-function QuickItem({ icon, label, onPress, theme }: any) {
-  return (
-    <Pressable onPress={onPress} style={[styles.quickItem, { backgroundColor: theme === 'dark' ? '#242031' : '#FFFFFF' }]}>
-      <View style={[styles.quickIconBox, { backgroundColor: theme === 'dark' ? '#2D293B' : '#F3F4F6' }]}>
-        {icon}
-      </View>
-      <Text style={[styles.quickLabel, { color: theme === 'dark' ? '#FFFFFF' : '#4B5563' }]}>{label}</Text>
-    </Pressable>
-  );
-}
-
-function StatBox({ icon, value, label, theme }: any) {
-  return (
-    <View style={[styles.statBox, { backgroundColor: theme === 'dark' ? '#242031' : '#FFFFFF' }]}>
-      <View style={styles.statIcon}>{icon}</View>
-      <Text style={[styles.statValue, { color: theme === 'dark' ? '#FFFFFF' : '#1F2937' }]}>{value}</Text>
-      <Text style={[styles.statLabel, { color: theme === 'dark' ? '#9CA3AF' : '#6B7280' }]}>{label}</Text>
-    </View>
-  );
-}
-
-function MemoItem({ user, time, content, theme, colors }: any) {
-  return (
-    <View style={[styles.memoItem, { backgroundColor: theme === 'dark' ? '#242031' : '#FFFFFF' }]}>
-      <View style={styles.memoHeader}>
-        <View style={styles.memoUser}>
-          <View style={[styles.memoAvatar, { backgroundColor: user.name === 'Jamie' ? '#E91E8C' : '#9333EA' }]}>
-            <Text style={styles.memoInitials}>{user.initials}</Text>
-          </View>
-          <Text style={[styles.memoName, { color: colors.text }]}>{user.name}</Text>
-        </View>
-        <Text style={[styles.memoTime, { color: colors.textSecondary }]}>{time}</Text>
-      </View>
-      <Text style={[styles.memoContent, { color: colors.text }]} numberOfLines={2}>{content}</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  scroll: { paddingHorizontal: 20, paddingTop: 60, paddingBottom: 100 },
-  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 },
-  greetingSub: { fontSize: 13, fontWeight: '500' },
-  welcomeRow: { flexDirection: 'row', alignItems: 'center', marginTop: -2 },
-  greeting: { fontSize: 28, fontWeight: '800' },
-  wave: { fontSize: 20, marginLeft: 6, marginTop: 4 },
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  spaceBadge: {
+  scroll: { paddingHorizontal: 20 },
+  header: {
     flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 20,
-    gap: 8,
-  },
-  spaceName: { fontSize: 13, fontWeight: '700' },
-  spaceIcon: { fontSize: 14 },
-  notifBtn: { width: 44, height: 44, borderRadius: 22, justifyContent: 'center', alignItems: 'center', position: 'relative' },
-  notifBadge: { width: 10, height: 10, borderRadius: 5, position: 'absolute', top: 12, right: 12, borderWidth: 2, borderColor: '#fff' },
-  syncBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
     justifyContent: 'space-between',
-    padding: 14,
-    borderRadius: 16,
-    borderWidth: 1,
-    marginBottom: 24,
+    alignItems: 'center',
+    marginBottom: 22,
+    gap: 12,
   },
-  syncLeft: { flexDirection: 'row', alignItems: 'center' },
-  syncIcon: { marginRight: 8 },
-  syncText: { fontSize: 13, fontWeight: '600' },
-  syncDot: { width: 8, height: 8, borderRadius: 4 },
-  quickGrid: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 32 },
-  quickItem: { 
-    width: (width - 40 - 36) / 4, 
-    aspectRatio: 0.8, 
-    borderRadius: 20, 
-    padding: 10, 
-    alignItems: 'center', 
+  dateLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    letterSpacing: 0.4,
+    marginBottom: 2,
+  },
+  greeting: { fontSize: 27, fontWeight: '800', letterSpacing: -0.4 },
+  heroCard: { marginBottom: 28 },
+  heroInner: { padding: 18 },
+  heroTopRow: { flexDirection: 'row', alignItems: 'center' },
+  heroSpaceBtn: { flexDirection: 'row', alignItems: 'center', flex: 1, gap: 12 },
+  heroIconBadge: {
+    width: 40,
+    height: 40,
+    borderRadius: 14,
     justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.05,
-    shadowRadius: 10,
-    elevation: 2,
+    alignItems: 'center',
   },
-  quickIconBox: { width: 50, height: 50, borderRadius: 16, justifyContent: 'center', alignItems: 'center', marginBottom: 10 },
-  quickLabel: { fontSize: 13, fontWeight: '700' },
-  sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 },
-  sectionTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  sectionTitle: { fontSize: 18, fontWeight: '800' },
-  seeAll: { fontSize: 14, fontWeight: '700' },
-  urgentList: { gap: 12, marginBottom: 32 },
-  urgentCard: {
+  heroSpaceTitle: { fontSize: 17, fontWeight: '700' },
+  heroSpaceSub: { fontSize: 12, marginTop: 2 },
+  heroDivider: { height: 1, marginVertical: 14 },
+  quietStatsRow: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 4 },
+  quietStat: { alignItems: 'center', flex: 1 },
+  quietStatNum: { fontSize: 20, fontWeight: '800' },
+  quietStatLabel: { fontSize: 12, fontWeight: '500', marginTop: 2 },
+  subtleSyncRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: 18,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: 'rgba(0,0,0,0.02)',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.05,
-    shadowRadius: 10,
-    elevation: 2,
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 14,
+    marginTop: 14,
   },
-  urgentLeft: { flexDirection: 'row', alignItems: 'center', flex: 1 },
-  statusDot: { width: 8, height: 8, borderRadius: 4, marginRight: 12 },
-  urgentText: { fontSize: 15, fontWeight: '600' },
-  urgentDate: { fontSize: 13, fontWeight: '700' },
-  statsRow: { flexDirection: 'row', gap: 12, marginBottom: 32 },
-  statBox: {
-    flex: 1,
+  subtleSyncText: { fontSize: 12, fontWeight: '600', flexShrink: 1 },
+  sectionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'baseline',
+    marginBottom: 10,
+  },
+  sectionTitle: { fontSize: 18, fontWeight: '700', letterSpacing: -0.2 },
+  seeAll: { fontSize: 13, fontWeight: '600' },
+  sectionBody: { gap: 10, marginBottom: 24 },
+  reminderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 15,
+    borderRadius: 18,
+    borderWidth: 1,
+    gap: 12,
+  },
+  checkCircle: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 1.8,
+  },
+  reminderTitle: { fontSize: 15, fontWeight: '600' },
+  reminderMeta: { fontSize: 12, marginTop: 2 },
+  priorityPill: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10 },
+  priorityPillText: { fontSize: 11, fontWeight: '700' },
+  noteRowCard: {
     padding: 16,
     borderRadius: 20,
+    borderWidth: 1,
+  },
+  noteRowHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
     alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.05,
-    shadowRadius: 10,
-    elevation: 2,
+    marginBottom: 5,
+    gap: 8,
   },
-  statIcon: { marginBottom: 10 },
-  statValue: { fontSize: 22, fontWeight: '800', marginBottom: 2 },
-  statLabel: { fontSize: 12, fontWeight: '700' },
-  memoList: { gap: 12 },
-  memoItem: {
+  noteRowTitle: { fontSize: 16, fontWeight: '700', flex: 1 },
+  noteRowTag: { fontSize: 12, fontWeight: '500' },
+  noteRowBody: { fontSize: 14, lineHeight: 20 },
+  memoAuthor: { fontSize: 13, fontWeight: '700' },
+  calmEmptyCard: {
     padding: 18,
-    borderRadius: 20,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.05,
-    shadowRadius: 10,
-    elevation: 2,
+    borderRadius: 18,
+    borderWidth: 1,
+    alignItems: 'center',
   },
-  memoHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
-  memoUser: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  memoAvatar: { width: 32, height: 32, borderRadius: 16, justifyContent: 'center', alignItems: 'center' },
-  memoInitials: { color: '#fff', fontSize: 12, fontWeight: '800' },
-  memoName: { fontSize: 14, fontWeight: '700' },
-  memoTime: { fontSize: 12, fontWeight: '500' },
-  memoContent: { fontSize: 14, lineHeight: 20, opacity: 0.9 },
-  modalWrapper: { flex: 1, paddingTop: 100, paddingHorizontal: 20 },
-  backdrop: { backgroundColor: 'rgba(0,0,0,0.5)' },
-  pickerCard: {
-    padding: 24,
-    borderRadius: 28,
-    elevation: 12,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.3,
-    shadowRadius: 16,
-  },
-  pickerTitle: { fontSize: 18, fontWeight: '800', marginBottom: 16 },
-  pickerItem: { padding: 16, borderRadius: 16, marginBottom: 8 },
+  calmEmptyText: { fontSize: 13, fontWeight: '500' },
 });

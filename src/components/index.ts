@@ -7,3 +7,5 @@ export { FAB } from './FAB';
 export { LoadingSpinner } from './LoadingSpinner';
 export { EmptyState } from './EmptyState';
 export { CategoryPill } from './CategoryPill';
+export { GlassSurface } from './GlassSurface';
+export { AmbientBackdrop } from './AmbientBackdrop';

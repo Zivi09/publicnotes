@@ -15,12 +15,14 @@ export function CategoryPill({ label, selected, onPress }: CategoryPillProps) {
       style={[
         styles.pill,
         {
-          backgroundColor: selected ? colors.primary : colors.surfaceVariant,
-          borderColor: colors.border,
+          backgroundColor: selected ? colors.primary : colors.surface,
+          borderColor: selected ? colors.primary : colors.border,
         },
       ]}
     >
-      <Text style={[styles.text, { color: selected ? colors.white : colors.text }]}>{label}</Text>
+      <Text style={[styles.text, { color: selected ? colors.white : colors.textSecondary }]}>
+        {label}
+      </Text>
     </View>
   );
   if (onPress) return <Pressable onPress={onPress}>{content}</Pressable>;
@@ -29,10 +31,10 @@ export function CategoryPill({ label, selected, onPress }: CategoryPillProps) {
 
 const styles = StyleSheet.create({
   pill: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 20,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 18,
     borderWidth: 1,
   },
-  text: { fontSize: 14, fontWeight: '500' },
+  text: { fontSize: 13, fontWeight: '600' },
 });

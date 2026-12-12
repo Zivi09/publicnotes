@@ -10,8 +10,10 @@ interface CardProps {
 }
 
 export function Card({ children, style, onPress, variant = 'elevated' }: CardProps) {
-  const { colors } = useTheme();
+  const { colors, theme } = useTheme();
+  const isDark = theme === 'dark';
   const Wrapper = onPress ? Pressable : View;
+
   return (
     <Wrapper
       onPress={onPress}
@@ -20,14 +22,14 @@ export function Card({ children, style, onPress, variant = 'elevated' }: CardPro
         {
           backgroundColor: colors.surface,
           borderColor: colors.border,
+          borderWidth: 1,
           ...(variant === 'elevated' && {
-            shadowColor: colors.primary,
-            shadowOffset: { width: 0, height: 2 },
-            shadowOpacity: 0.1,
-            shadowRadius: 8,
-            elevation: 3,
+            shadowColor: isDark ? '#000' : '#1C1917',
+            shadowOffset: { width: 0, height: 4 },
+            shadowOpacity: isDark ? 0.25 : 0.05,
+            shadowRadius: 14,
+            elevation: 2,
           }),
-          ...(variant === 'outlined' && { borderWidth: 1 }),
         },
         style,
       ]}
@@ -39,7 +41,7 @@ export function Card({ children, style, onPress, variant = 'elevated' }: CardPro
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: 16,
+    borderRadius: 22,
     padding: 16,
   },
 });

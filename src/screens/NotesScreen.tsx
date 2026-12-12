@@ -1,82 +1,105 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, Pressable, TextInput, Dimensions } from 'react-native';
-import { Feather, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeContext';
-import { Card, FAB, LoadingSpinner } from '../components';
+import { AmbientBackdrop, EmptyState, LoadingSpinner } from '../components';
 import { useAuthStore } from '../stores/authStore';
 import { useNotesStore } from '../stores/notesStore';
+import { NOTE_CATEGORIES } from '../config/constants';
 import type { Note } from '../types';
 
 const { width } = Dimensions.get('window');
 
-const CATEGORY_COLORS: Record<string, { bg: string, text: string, border: string }> = {
-  Travel: { bg: '#EDE7F6', text: '#7C4DFF', border: '#D1C4E9' },
-  Personal: { bg: '#FCE4EC', text: '#E91E8C', border: '#F8BBD0' },
-  Work: { bg: '#E3F2FD', text: '#2196F3', border: '#BBDEFB' },
-  General: { bg: '#F3F4F6', text: '#6B7280', border: '#E5E7EB' },
-};
-
 export function NotesScreen({ navigation }: any) {
   const { colors, theme } = useTheme();
+  const insets = useSafeAreaInsets();
+  const isDark = theme === 'dark';
+
   const { activeSpaceId } = useAuthStore();
-  const { notes, loading, fetchNotes, subscribe } = useNotesStore();
+  const { notes, loading, fetchNotes, updateNote, subscribe } = useNotesStore();
   const [search, setSearch] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState('All');
 
   useEffect(() => {
-    fetchNotes(activeSpaceId as any);
+    fetchNotes(activeSpaceId);
   }, [activeSpaceId]);
 
   useEffect(() => {
-    return subscribe(activeSpaceId as any, () => { });
+    return subscribe(activeSpaceId);
   }, [activeSpaceId]);
 
   const filtered = notes.filter((n) => {
-    const matchSearch = !search || n.title.toLowerCase().includes(search.toLowerCase()) || n.content.toLowerCase().includes(search.toLowerCase());
-    return matchSearch;
+    const matchCategory = selectedCategory === 'All' || n.category === selectedCategory;
+    const q = search.trim().toLowerCase();
+    const matchSearch =
+      !q ||
+      n.title.toLowerCase().includes(q) ||
+      n.content.toLowerCase().includes(q);
+    return matchCategory && matchSearch;
   });
 
-  const pinnedNotes = filtered.filter(n => n.pinned);
-  const otherNotes = filtered.filter(n => !n.pinned);
+  const pinnedNotes = filtered.filter((n) => n.isPinned);
+  const otherNotes = filtered.filter((n) => !n.isPinned);
 
   const renderNoteCard = (note: Note) => {
-    const cat = note.category || 'General';
-    const catStyle = CATEGORY_COLORS[cat] || CATEGORY_COLORS.General;
-    
-    // Adjust colors for dark theme if needed
-    const isDark = theme === 'dark';
-    const cardBg = isDark ? '#242031' : '#F9F5FF';
-    const cardBorder = isDark ? 'rgba(124, 77, 255, 0.2)' : catStyle.border;
-
     return (
-      <Pressable key={note.id} onPress={() => navigation.navigate('NoteDetail', { note })}>
-        <View style={[
-          styles.noteCard, 
-          { 
-            backgroundColor: isDark ? '#242031' : (note.pinned ? '#F3E8FF' : '#FDF2F8'),
-            borderColor: isDark ? 'rgba(255,255,255,0.05)' : (note.pinned ? '#E9D5FF' : '#FCE7F3'),
-            borderWidth: 1,
-          }
-        ]}>
+      <Pressable
+        key={note.id}
+        onPress={() => navigation.navigate('NoteDetail', { note })}
+        onLongPress={() => updateNote(note.id, { isPinned: !note.isPinned })}
+      >
+        <View
+          style={[
+            styles.noteCard,
+            {
+              backgroundColor: note.isPinned
+                ? isDark
+                  ? '#26201D'
+                  : '#FDF9F6'
+                : colors.surface,
+              borderColor: note.isPinned ? colors.primary + '55' : colors.border,
+              borderWidth: 1,
+            },
+          ]}
+        >
           <View style={styles.cardTop}>
-            <View style={[styles.badge, { backgroundColor: catStyle.bg }]}>
-              <Text style={[styles.badgeText, { color: catStyle.text }]}>{cat}</Text>
-            </View>
-            {note.pinned && (
-              <MaterialCommunityIcons name="pin" size={18} color="#7C4DFF" style={styles.pinIcon} />
+            <Text style={[styles.badgeText, { color: colors.textSecondary }]}>
+              {note.category || 'Other'}
+            </Text>
+            <Pressable
+              onPress={() => updateNote(note.id, { isPinned: !note.isPinned })}
+              hitSlop={8}
+            >
+              <MaterialCommunityIcons
+                name={note.isPinned ? 'pin' : 'pin-outline'}
+                size={16}
+                color={note.isPinned ? colors.primary : colors.textSecondary}
+                style={note.isPinned ? styles.pinIcon : undefined}
+              />
+            </Pressable>
+          </View>
+
+          <Text style={[styles.noteTitle, { color: colors.text }]} numberOfLines={2}>
+            {note.emoji ? `${note.emoji} ` : ''}
+            {note.title}
+          </Text>
+
+          <Text style={[styles.noteSnippet, { color: colors.textSecondary }]} numberOfLines={3}>
+            {note.content || 'Tap to write...'}
+          </Text>
+
+          <View style={styles.cardBottom}>
+            <Text style={[styles.noteDate, { color: colors.textSecondary }]}>
+              {new Date(note.updated || note.created).toLocaleDateString(undefined, {
+                month: 'short',
+                day: 'numeric',
+              })}
+            </Text>
+            {note.pendingSync && (
+              <View style={[styles.syncDot, { backgroundColor: colors.warning }]} />
             )}
           </View>
-          
-          <Text style={[styles.noteTitle, { color: colors.text }]} numberOfLines={1}>
-            {note.title} {note.emoji || ''}
-          </Text>
-          
-          <Text style={[styles.noteSnippet, { color: colors.textSecondary }]} numberOfLines={2}>
-            {note.content}
-          </Text>
-          
-          <Text style={[styles.noteDate, { color: colors.textSecondary }]}>
-            {new Date(note.updated || note.created).toISOString().split('T')[0]}
-          </Text>
         </View>
       </Pressable>
     );
@@ -86,46 +109,95 @@ export function NotesScreen({ navigation }: any) {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <View style={styles.header}>
-        <Text style={[styles.headerTitle, { color: colors.text }]}>Notes</Text>
-        <Pressable 
-          onPress={() => navigation.navigate('NoteDetail', {})} 
-          style={styles.addBtn}
-        >
-          <Ionicons name="add" size={32} color="#fff" />
-        </Pressable>
-      </View>
-
-      <View style={[styles.searchContainer, { backgroundColor: theme === 'dark' ? '#242031' : '#F3F4F6' }]}>
-        <Feather name="search" size={20} color={colors.textSecondary} />
-        <TextInput
-          placeholder="Search notes..."
-          value={search}
-          onChangeText={setSearch}
-          style={[styles.searchInput, { color: colors.text }]}
-          placeholderTextColor={colors.textSecondary}
-        />
-      </View>
-
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-        {pinnedNotes.length > 0 && (
-          <View style={styles.section}>
-            <View style={styles.sectionHeader}>
-              <MaterialCommunityIcons name="pin-outline" size={16} color={colors.textSecondary} />
-              <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>PINNED</Text>
-            </View>
-            <View style={styles.grid}>
-              {pinnedNotes.map(renderNoteCard)}
-            </View>
-          </View>
-        )}
-
-        <View style={styles.section}>
-          <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>ALL NOTES</Text>
-          <View style={styles.grid}>
-            {otherNotes.map(renderNoteCard)}
-          </View>
+      <AmbientBackdrop />
+      <ScrollView
+        contentContainerStyle={[
+          styles.scroll,
+          { paddingTop: Math.max(insets.top + 16, 52), paddingBottom: 155 },
+        ]}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={styles.header}>
+          <Text style={[styles.headerTitle, { color: colors.text }]}>Notes</Text>
+          <Text style={[styles.headerCount, { color: colors.textSecondary }]}>
+            {notes.length} {notes.length === 1 ? 'note' : 'notes'}
+          </Text>
         </View>
+
+        <View
+          style={[
+            styles.searchContainer,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          <Feather name="search" size={16} color={colors.textSecondary} />
+          <TextInput
+            placeholder="Filter notes..."
+            value={search}
+            onChangeText={setSearch}
+            style={[styles.searchInput, { color: colors.text }]}
+            placeholderTextColor={colors.textSecondary}
+          />
+        </View>
+
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.filterBar}
+        >
+          {['All', ...NOTE_CATEGORIES].map((cat) => (
+            <Pressable
+              key={cat}
+              onPress={() => setSelectedCategory(cat)}
+              style={[
+                styles.filterChip,
+                {
+                  backgroundColor:
+                    selectedCategory === cat ? colors.primary : colors.surface,
+                  borderColor:
+                    selectedCategory === cat ? colors.primary : colors.border,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.filterChipText,
+                  { color: selectedCategory === cat ? '#fff' : colors.textSecondary },
+                ]}
+              >
+                {cat}
+              </Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+
+        {filtered.length === 0 ? (
+          <EmptyState
+            emoji="📝"
+            title="No notes yet"
+            subtitle="Capture thoughts, plans, and ideas — works offline too."
+            actionLabel="Write a Note"
+            onAction={() => navigation.navigate('NoteDetail', {})}
+          />
+        ) : (
+          <>
+            {pinnedNotes.length > 0 && (
+              <View style={styles.section}>
+                <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>PINNED</Text>
+                <View style={styles.grid}>{pinnedNotes.map(renderNoteCard)}</View>
+              </View>
+            )}
+
+            {otherNotes.length > 0 && (
+              <View style={styles.section}>
+                {pinnedNotes.length > 0 && (
+                  <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>ALL</Text>
+                )}
+                <View style={styles.grid}>{otherNotes.map(renderNoteCard)}</View>
+              </View>
+            )}
+          </>
+        )}
       </ScrollView>
     </View>
   );
@@ -133,62 +205,54 @@ export function NotesScreen({ navigation }: any) {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
+  scroll: { paddingHorizontal: 20 },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingTop: 60,
-    marginBottom: 20,
+    alignItems: 'baseline',
+    marginBottom: 16,
   },
-  headerTitle: { fontSize: 32, fontWeight: '800' },
-  addBtn: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: '#7C4DFF',
-    justifyContent: 'center',
-    alignItems: 'center',
-    shadowColor: '#7C4DFF',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 4,
-  },
+  headerTitle: { fontSize: 30, fontWeight: '800', letterSpacing: -0.4 },
+  headerCount: { fontSize: 13, fontWeight: '600' },
   searchContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginHorizontal: 20,
-    paddingHorizontal: 16,
-    height: 50,
-    borderRadius: 15,
-    marginBottom: 24,
+    paddingHorizontal: 14,
+    height: 44,
+    borderRadius: 16,
+    borderWidth: 1,
+    marginBottom: 14,
   },
-  searchInput: {
-    flex: 1,
-    marginLeft: 12,
-    fontSize: 16,
+  searchInput: { flex: 1, marginLeft: 10, fontSize: 15 },
+  filterBar: { marginBottom: 20 },
+  filterChip: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 18,
+    marginRight: 8,
+    borderWidth: 1,
   },
-  scroll: { paddingHorizontal: 20, paddingBottom: 100 },
-  section: { marginBottom: 32 },
-  sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 12 },
-  sectionTitle: { fontSize: 13, fontWeight: '700', letterSpacing: 1.5 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 16 },
+  filterChipText: { fontSize: 13, fontWeight: '600' },
+  section: { marginBottom: 24 },
+  sectionTitle: { fontSize: 11, fontWeight: '700', letterSpacing: 1.3, marginBottom: 12 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   noteCard: {
-    width: (width - 56) / 2,
-    borderRadius: 24,
-    padding: 16,
-    minHeight: 160,
+    width: (width - 52) / 2,
+    borderRadius: 22,
+    padding: 15,
+    minHeight: 154,
   },
-  cardTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
-  badge: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 10,
+  cardTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
   },
-  badgeText: { fontSize: 11, fontWeight: '700' },
+  badgeText: { fontSize: 11, fontWeight: '600' },
   pinIcon: { transform: [{ rotate: '45deg' }] },
-  noteTitle: { fontSize: 17, fontWeight: '700', marginBottom: 8 },
-  noteSnippet: { fontSize: 13, lineHeight: 18, marginBottom: 12, opacity: 0.7 },
-  noteDate: { fontSize: 11, fontWeight: '600', opacity: 0.5 },
+  noteTitle: { fontSize: 16, fontWeight: '700', marginBottom: 6, lineHeight: 21 },
+  noteSnippet: { fontSize: 13, lineHeight: 18, marginBottom: 12, flex: 1 },
+  cardBottom: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  noteDate: { fontSize: 11, fontWeight: '500' },
+  syncDot: { width: 6, height: 6, borderRadius: 3 },
 });

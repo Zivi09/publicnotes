@@ -15,18 +15,29 @@ interface ButtonProps {
   leftIcon?: React.ReactNode;
 }
 
-export function Button({ title, onPress, variant = 'primary', disabled, style, textStyle, leftIcon }: ButtonProps) {
+export function Button({
+  title,
+  onPress,
+  variant = 'primary',
+  disabled,
+  style,
+  textStyle,
+  leftIcon,
+}: ButtonProps) {
   const { colors } = useTheme();
 
   const getBg = (): ViewStyle => {
     if (variant === 'primary') return {};
     if (variant === 'secondary') return { backgroundColor: colors.primaryLight };
-    if (variant === 'outline') return { backgroundColor: 'transparent', borderWidth: 2, borderColor: colors.primary };
+    if (variant === 'outline') {
+      return { backgroundColor: 'transparent', borderWidth: 1.5, borderColor: colors.border };
+    }
     return { backgroundColor: 'transparent' };
   };
 
   const getTextColor = (): string => {
     if (variant === 'primary') return colors.white;
+    if (variant === 'outline') return colors.text;
     return colors.primary;
   };
 
@@ -63,8 +74,7 @@ export function Button({ title, onPress, variant = 'primary', disabled, style, t
       style={[
         styles.btn,
         getBg(),
-        { opacity: disabled ? 0.6 : 1 },
-        variant === 'secondary' && { backgroundColor: colors.primaryLight },
+        { opacity: disabled ? 0.55 : 1 },
         style,
       ]}
     >
@@ -75,13 +85,14 @@ export function Button({ title, onPress, variant = 'primary', disabled, style, t
 
 const styles = StyleSheet.create({
   btn: {
-    borderRadius: 12,
+    borderRadius: 16,
     overflow: 'hidden',
-    minHeight: 48,
+    minHeight: 50,
     justifyContent: 'center',
     alignItems: 'center',
     flexDirection: 'row',
     gap: 8,
+    paddingHorizontal: 16,
   },
   gradient: {
     flex: 1,
@@ -92,7 +103,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   text: {
-    fontSize: 16,
-    fontWeight: '600',
+    fontSize: 15,
+    fontWeight: '700',
   },
 });

@@ -1,17 +1,25 @@
 import React from 'react';
-import { View, Image, Text, StyleSheet } from 'react-native';
+import { View, Image, Text, StyleSheet, StyleProp, ViewStyle } from 'react-native';
 import { useTheme } from '../theme/ThemeContext';
 import type { User } from '../types';
 
 interface AvatarProps {
-  user: User | null;
+  user?: User | null;
   size?: number;
   showBorder?: boolean;
+  style?: StyleProp<ViewStyle>;
 }
 
-export function Avatar({ user, size = 40, showBorder = true }: AvatarProps) {
+export function Avatar({ user, size = 40, showBorder = true, style }: AvatarProps) {
   const { colors } = useTheme();
-  const initials = user?.name?.split(' ').map((n) => n[0]).join('').toUpperCase().slice(0, 2) ?? '?';
+  const initials =
+    user?.name
+      ?.split(' ')
+      .filter(Boolean)
+      .map((n) => n[0])
+      .join('')
+      .toUpperCase()
+      .slice(0, 2) || '?';
   const avatarUrl = user?.avatar;
 
   return (
@@ -26,20 +34,24 @@ export function Avatar({ user, size = 40, showBorder = true }: AvatarProps) {
           borderWidth: showBorder ? 2 : 0,
           borderColor: colors.primary,
         },
+        style,
       ]}
     >
       {avatarUrl ? (
-        <Image source={{ uri: avatarUrl }} style={[styles.img, { width: size, height: size, borderRadius: size / 2 }]} />
+        <Image
+          source={{ uri: avatarUrl }}
+          style={{ width: size, height: size, borderRadius: size / 2 }}
+        />
       ) : (
-        <Text style={[styles.initials, { fontSize: size * 0.4, color: colors.primary }]}>{initials}</Text>
+        <Text style={[styles.initials, { fontSize: size * 0.4, color: colors.primary }]}>
+          {initials}
+        </Text>
       )}
     </View>
   );
 }
 
-
 const styles = StyleSheet.create({
   circle: { overflow: 'hidden', justifyContent: 'center', alignItems: 'center' },
-  img: {},
   initials: { fontWeight: '600' },
 });

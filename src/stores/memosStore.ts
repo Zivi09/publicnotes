@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 import { supabase } from '../lib/supabase';
+import { cacheKey, generateUUID, LOCAL_GUEST_ID, readJson, writeJson } from '../lib/storage';
+import { enqueueSync, flushSyncQueue, getSyncQueue } from '../lib/syncQueue';
 import type { Memo } from '../types';
 
 interface MemosState {
@@ -9,8 +11,44 @@ interface MemosState {
   fetchMemos: (spaceId: string | null) => Promise<void>;
   addMemo: (data: Partial<Memo>) => Promise<Memo | null>;
   deleteMemo: (id: string) => Promise<void>;
-  addReaction: (id: string, userId: string, emoji: string) => Promise<void>;
-  subscribe: (spaceId: string | null, onUpdate: (memo: Memo) => void) => () => void;
+  toggleReaction: (id: string, userId: string, emoji: string) => Promise<void>;
+  subscribe: (spaceId: string | null, onUpdate?: (memo: Memo) => void) => () => void;
+}
+
+function normalizeReactions(raw: any): Record<string, string> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  return raw;
+}
+
+function mapDbMemo(m: any): Memo {
+  return {
+    id: m.id,
+    spaceId: m.space_id ?? null,
+    content: m.content,
+    authorId: m.author_id,
+    reactions: normalizeReactions(m.reactions),
+    created: m.created_at,
+    author: m.author
+      ? {
+          id: m.author.id,
+          email: m.author.email,
+          name: m.author.name || '',
+          avatar: m.author.avatar_url,
+          created: m.author.created_at,
+          updated: m.author.updated_at,
+        }
+      : undefined,
+  };
+}
+
+function toDbMemo(m: Memo) {
+  return {
+    id: m.id,
+    space_id: m.spaceId || null,
+    author_id: m.authorId,
+    content: m.content,
+    reactions: m.reactions || {},
+  };
 }
 
 export const useMemosStore = create<MemosState>((set, get) => ({
@@ -19,134 +57,223 @@ export const useMemosStore = create<MemosState>((set, get) => ({
   error: null,
 
   fetchMemos: async (spaceId) => {
-    set({ loading: true, error: null });
-    try {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return;
+    const key = cacheKey('memos', spaceId);
+    const cached = await readJson<Memo[]>(key, []);
+    if (cached.length > 0) {
+      set({ memos: cached, loading: false, error: null });
+    } else {
+      set({ loading: true, error: null });
+    }
 
-      let query = supabase
-        .from('memos')
-        .select(`*, author:users!author_id(*)`);
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+
+      if (!session?.user) {
+        set({ memos: cached, loading: false });
+        return;
+      }
+
+      await flushSyncQueue();
+
+      let query = supabase.from('memos').select('*, author:users!author_id(*)');
 
       if (spaceId) {
         query = query.eq('space_id', spaceId);
       } else {
-        query = query.eq('author_id', user.id).is('space_id', null);
+        query = query.eq('author_id', session.user.id).is('space_id', null);
       }
 
       const { data, error } = await query.order('created_at', { ascending: true });
-      
       if (error) throw error;
-      
-      const list = (data || []).map((m: any) => ({
-        ...m,
-        id: m.id,
-        content: m.content,
-        authorId: m.author_id,
-        spaceId: m.space_id,
-        reactions: m.reactions || [],
-        created: m.created_at,
-      }));
 
-      set({ memos: list as any, loading: false });
+      const pending = (await getSyncQueue()).filter(
+        (op) => op.table === 'memos' && (op.spaceId ?? null) === (spaceId ?? null)
+      );
+      const pendingDeleteIds = new Set(pending.filter((p) => p.action === 'delete').map((p) => p.id));
+      const pendingUpserts = new Map(
+        pending.filter((p) => p.action === 'upsert').map((p) => [p.id, p])
+      );
+
+      let list = (data || []).map(mapDbMemo).filter((m) => !pendingDeleteIds.has(m.id));
+      const cachedMap = new Map(cached.map((c) => [c.id, c]));
+
+      pendingUpserts.forEach((_, id) => {
+        const localItem = cachedMap.get(id);
+        if (localItem) {
+          list = [...list.filter((item) => item.id !== id), localItem];
+        }
+      });
+
+      await writeJson(key, list);
+      set({ memos: list, loading: false });
     } catch (e: any) {
-      set({ error: e?.message ?? 'Failed to load memos', loading: false });
+      set({
+        memos: cached,
+        error: cached.length ? null : e?.message ?? 'Failed to load memos',
+        loading: false,
+      });
     }
   },
 
   addMemo: async (data) => {
-    try {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return null;
+    const now = new Date().toISOString();
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    const authorId = session?.user?.id || data.authorId || LOCAL_GUEST_ID;
+    const spaceId = data.spaceId || null;
 
-      const { data: newMemo, error } = await supabase
+    const localMemo: Memo = {
+      id: generateUUID(),
+      spaceId,
+      content: data.content?.trim() || '',
+      authorId,
+      reactions: {},
+      created: now,
+      pendingSync: Boolean(session?.user),
+    };
+
+    const nextMemos = [...get().memos, localMemo];
+    set({ memos: nextMemos });
+    await writeJson(cacheKey('memos', spaceId), nextMemos);
+
+    if (!session?.user) {
+      return localMemo;
+    }
+
+    const row = toDbMemo(localMemo);
+    try {
+      const { data: created, error } = await supabase
         .from('memos')
-        .insert({
-          content: data.content,
-          space_id: data.spaceId || null,
-          author_id: user.id,
-          reactions: {},
-        })
-        .select()
+        .upsert(row, { onConflict: 'id' })
+        .select('*, author:users!author_id(*)')
         .single();
 
       if (error) throw error;
-      
-      const record = {
-        ...newMemo,
-        id: newMemo.id,
-        authorId: newMemo.author_id,
-        spaceId: newMemo.space_id,
-        created: newMemo.created_at,
-      } as any;
-
-      set((s) => ({ memos: [...s.memos, record] }));
-      return record;
+      const synced = mapDbMemo(created);
+      const updatedList = get().memos.map((m) => (m.id === localMemo.id ? synced : m));
+      set({ memos: updatedList });
+      await writeJson(cacheKey('memos', spaceId), updatedList);
+      return synced;
     } catch (err) {
-      console.error('Add memo error:', err);
-      return null;
+      console.warn('Offline memo queued for sync:', err);
+      await enqueueSync({
+        id: localMemo.id,
+        table: 'memos',
+        action: 'upsert',
+        spaceId,
+        payload: row,
+        queuedAt: now,
+      });
+      return localMemo;
     }
   },
 
   deleteMemo: async (id) => {
-    await supabase.from('memos').delete().eq('id', id);
-    set((s) => ({ memos: s.memos.filter((m) => m.id !== id) }));
+    const existing = get().memos.find((m) => m.id === id);
+    const spaceId = existing?.spaceId ?? null;
+    const nextMemos = get().memos.filter((m) => m.id !== id);
+    set({ memos: nextMemos });
+    await writeJson(cacheKey('memos', spaceId), nextMemos);
+
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    if (!session?.user) return;
+
+    try {
+      const { error } = await supabase.from('memos').delete().eq('id', id);
+      if (error) throw error;
+    } catch (err) {
+      console.warn('Offline memo delete queued for sync:', err);
+      await enqueueSync({
+        id,
+        table: 'memos',
+        action: 'delete',
+        spaceId,
+        queuedAt: new Date().toISOString(),
+      });
+    }
   },
 
-  addReaction: async (id, userId, emoji) => {
+  toggleReaction: async (id, userId, emoji) => {
     const memo = get().memos.find((m) => m.id === id);
     if (!memo) return;
-    
-    // In Supabase we store reactions as JSONB
-    const reactions = { ...(memo.reactions as any) };
-    reactions[userId] = emoji;
 
-    const { data: updated, error } = await supabase
-      .from('memos')
-      .update({ reactions })
-      .eq('id', id)
-      .select()
-      .single();
-
-    if (error) {
-      console.error('Update reaction error:', error);
-      return;
+    const reactions = { ...(memo.reactions || {}) };
+    if (reactions[userId] === emoji) {
+      delete reactions[userId];
+    } else {
+      reactions[userId] = emoji;
     }
 
-    const updatedMemo = {
-      ...updated,
-      id: updated.id,
-      authorId: updated.author_id,
-      spaceId: updated.space_id,
-      created: updated.created_at,
-    } as any;
+    const updatedLocal: Memo = { ...memo, reactions };
+    const nextMemos = get().memos.map((m) => (m.id === id ? updatedLocal : m));
+    set({ memos: nextMemos });
+    await writeJson(cacheKey('memos', memo.spaceId), nextMemos);
 
-    set((s) => ({ memos: s.memos.map((m) => (m.id === id ? updatedMemo : m)) }));
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    if (!session?.user) return;
+
+    try {
+      const { data: updated, error } = await supabase
+        .from('memos')
+        .update({ reactions })
+        .eq('id', id)
+        .select('*, author:users!author_id(*)')
+        .single();
+
+      if (error) throw error;
+      const synced = mapDbMemo(updated);
+      const syncedList = get().memos.map((m) => (m.id === id ? synced : m));
+      set({ memos: syncedList });
+      await writeJson(cacheKey('memos', memo.spaceId), syncedList);
+    } catch (err) {
+      console.warn('Offline reaction queued for sync:', err);
+      await enqueueSync({
+        id,
+        table: 'memos',
+        action: 'upsert',
+        spaceId: memo.spaceId,
+        payload: toDbMemo(updatedLocal),
+        queuedAt: new Date().toISOString(),
+      });
+    }
   },
 
   subscribe: (spaceId, onUpdate) => {
-    const channel = supabase
-      .channel(`memos_space_${spaceId || 'personal'}`)
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'memos',
-          filter: spaceId ? `space_id=eq.${spaceId}` : `space_id=is.null`,
-        },
-        (payload: { new: any, old: any, eventType: string }) => {
-          get().fetchMemos(spaceId);
-          if (payload.new) {
-            onUpdate(payload.new as any);
+    let active = true;
+    let channel: ReturnType<typeof supabase.channel> | null = null;
+
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      if (!active || !session?.user) return;
+      channel = supabase
+        .channel(`memos_space_${spaceId || 'personal'}`)
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'memos',
+            filter: spaceId ? `space_id=eq.${spaceId}` : undefined,
+          },
+          (payload: any) => {
+            get().fetchMemos(spaceId);
+            if (payload.new && onUpdate) {
+              onUpdate(mapDbMemo(payload.new));
+            }
           }
-        }
-      )
-      .subscribe();
+        )
+        .subscribe();
+    });
 
     return () => {
-      supabase.removeChannel(channel);
+      active = false;
+      if (channel) supabase.removeChannel(channel);
     };
   },
 }));
-

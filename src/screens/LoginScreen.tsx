@@ -1,22 +1,25 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, Pressable, KeyboardAvoidingView, Platform, Alert, Dimensions, useColorScheme } from 'react-native';
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  Pressable,
+  KeyboardAvoidingView,
+  Platform,
+  Alert,
+} from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Feather, Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeContext';
-import { Input, Button } from '../components';
+import { AmbientBackdrop, Input, Button, GlassSurface } from '../components';
 import { supabase } from '../lib/supabase';
 import { useAuthStore } from '../stores/authStore';
-import { darkColors, lightColors } from '../theme/colors';
 
-const { width } = Dimensions.get('window');
-
-export function LoginScreen({ route }: any) {
-  const systemScheme = useColorScheme();
-  const { colors: themeColors, theme, setTheme } = useTheme();
-  
-  // Per user request: use dark aesthetic if phone is in light mode
-  const isSystemLight = systemScheme === 'light';
-  const activeColors = isSystemLight ? darkColors : themeColors;
+export function LoginScreen({ navigation }: any) {
+  const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
 
   const [mode, setMode] = useState<'login' | 'signup'>('login');
   const [email, setEmail] = useState('');
@@ -25,19 +28,19 @@ export function LoginScreen({ route }: any) {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-  
+
   const refreshAuth = useAuthStore((s) => s.refreshAuth);
 
   const handleForgotPassword = async () => {
     if (!email.trim()) {
-      Alert.alert('Error', 'Please enter your email address first');
+      Alert.alert('Email needed', 'Please enter your email address first.');
       return;
     }
 
     setLoading(true);
     try {
-      const { error } = await supabase.auth.resetPasswordForEmail(email);
-      if (error) throw error;
+      const { error: resetError } = await supabase.auth.resetPasswordForEmail(email.trim());
+      if (resetError) throw resetError;
       Alert.alert('Email Sent', 'Check your inbox for a password reset link.');
     } catch (e: any) {
       Alert.alert('Error', e?.message ?? 'Failed to send reset email');
@@ -49,22 +52,25 @@ export function LoginScreen({ route }: any) {
   const handleSubmit = async () => {
     setError('');
     if (!email.trim() || !password) {
-      setError('Please enter your credentials');
+      setError('Please enter your email and password');
       return;
     }
-
+    if (mode === 'signup' && !name.trim()) {
+      setError('Please enter your name');
+      return;
+    }
 
     setLoading(true);
     try {
       if (mode === 'login') {
         const { error: loginError } = await supabase.auth.signInWithPassword({
-          email,
+          email: email.trim(),
           password,
         });
         if (loginError) throw loginError;
       } else {
         const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
-          email,
+          email: email.trim(),
           password,
           options: {
             data: {
@@ -72,184 +78,170 @@ export function LoginScreen({ route }: any) {
             },
           },
         });
-        
+
         if (signUpError) throw signUpError;
-        
+
         if (signUpData.user) {
-          // Manually create profile in public.users
-          const { error: profileError } = await supabase
-            .from('users')
-            .insert({
-              id: signUpData.user.id,
-              name: name.trim(),
-              email: email,
-            });
-          
-          if (profileError) {
-            console.error('Profile creation error:', profileError);
-          }
+          await supabase.from('users').upsert({
+            id: signUpData.user.id,
+            name: name.trim(),
+            email: email.trim(),
+          });
         }
       }
+
       await refreshAuth();
+      if (navigation.canGoBack()) {
+        navigation.goBack();
+      } else {
+        navigation.navigate('Main');
+      }
     } catch (e: any) {
-      console.error('Auth Error:', e);
       setError(e?.message ?? 'Authentication failed');
     } finally {
       setLoading(false);
     }
   };
 
-  const handleDummySocialLogin = async (provider: string) => {
-    setLoading(true);
-    try {
-      // For real projects, use supabase.auth.signInWithOAuth()
-      // Simulate network delay
-      await new Promise(resolve => setTimeout(resolve, 800));
-      
-      const dummyUser = {
-        id: 'dummy-social-user',
-        email: `${provider.toLowerCase()}@example.com`,
-        name: `${provider} User`,
-        avatar: '',
-        spaceId: '',
-        created: new Date().toISOString(),
-        updated: new Date().toISOString(),
-      };
-      
-      useAuthStore.setState({ user: dummyUser as any, isLoaded: true });
-      Alert.alert('Social Login', `Logged in via ${provider} (Demo Mode)`);
-    } catch (e) {
-      setError('Social login failed');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-
   return (
-    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
-      <ScrollView 
-        contentContainerStyle={[styles.scroll, { backgroundColor: activeColors.background }]}
+    <KeyboardAvoidingView
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      style={{ flex: 1, backgroundColor: colors.background }}
+    >
+      <AmbientBackdrop />
+      <ScrollView
+        contentContainerStyle={[
+          styles.scroll,
+          { paddingTop: Math.max(insets.top + 12, 44), paddingBottom: 40 },
+        ]}
         showsVerticalScrollIndicator={false}
       >
+        <View style={styles.topBar}>
+          <Pressable
+            onPress={() =>
+              navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Main')
+            }
+            style={[styles.closeBtn, { backgroundColor: colors.surfaceVariant }]}
+          >
+            <Ionicons name="close" size={20} color={colors.text} />
+          </Pressable>
+        </View>
+
         <View style={styles.header}>
           <LinearGradient
-            colors={[activeColors.primary, activeColors.primaryDark]}
+            colors={[colors.primary, colors.primaryDark]}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 1 }}
             style={styles.logoBox}
           >
-            <Ionicons name="heart" size={42} color="#fff" />
+            <Ionicons name="layers" size={34} color="#fff" />
           </LinearGradient>
-          <Text style={[styles.brand, { color: activeColors.text }]}>TogetherSpace</Text>
-          <Text style={[styles.tagline, { color: activeColors.textSecondary }]}>Stay connected with the ones you love</Text>
+          <Text style={[styles.brand, { color: colors.text }]}>TogetherSpace</Text>
+          <Text style={[styles.tagline, { color: colors.textSecondary }]}>
+            Sign in to back up your personal notes and collaborate in shared spaces
+          </Text>
         </View>
 
-        <View style={[styles.card, { backgroundColor: activeColors.surface }]}>
-          <View style={[styles.tabContainer, { backgroundColor: activeColors.surfaceVariant }]}>
-            <Pressable 
+        <GlassSurface borderRadius={28} style={{ width: '100%' }} contentStyle={styles.cardInner}>
+          <View style={[styles.tabContainer, { backgroundColor: colors.surfaceVariant }]}>
+            <Pressable
               onPress={() => setMode('login')}
               style={[
-                styles.tab, 
-                mode === 'login' && { backgroundColor: activeColors.primary, shadowColor: activeColors.primary, shadowOpacity: 0.3, shadowRadius: 8, elevation: 4 }
+                styles.tab,
+                mode === 'login' && { backgroundColor: colors.primary },
               ]}
             >
-              <Text style={[styles.tabText, { color: mode === 'login' ? activeColors.white : activeColors.textSecondary }]}>Sign In</Text>
+              <Text
+                style={[
+                  styles.tabText,
+                  { color: mode === 'login' ? '#fff' : colors.textSecondary },
+                ]}
+              >
+                Sign In
+              </Text>
             </Pressable>
-            <Pressable 
+            <Pressable
               onPress={() => setMode('signup')}
               style={[
-                styles.tab, 
-                mode === 'signup' && { backgroundColor: activeColors.primary, shadowColor: activeColors.primary, shadowOpacity: 0.3, shadowRadius: 8, elevation: 4 }
+                styles.tab,
+                mode === 'signup' && { backgroundColor: colors.primary },
               ]}
             >
-              <Text style={[styles.tabText, { color: mode === 'signup' ? activeColors.white : activeColors.textSecondary }]}>Sign Up</Text>
+              <Text
+                style={[
+                  styles.tabText,
+                  { color: mode === 'signup' ? '#fff' : colors.textSecondary },
+                ]}
+              >
+                Create Account
+              </Text>
             </Pressable>
           </View>
 
           <View style={styles.form}>
             {mode === 'signup' && (
               <Input
-                placeholder="Full Name"
+                placeholder="Your Name"
                 value={name}
                 onChangeText={setName}
-                leftIcon={<Feather name="user" size={20} color={activeColors.textSecondary} />}
-                style={{ backgroundColor: activeColors.surfaceVariant, color: activeColors.text }}
-                placeholderTextColor={activeColors.textSecondary}
+                leftIcon={<Feather name="user" size={18} color={colors.textSecondary} />}
               />
             )}
             <Input
-              placeholder="alex@example.com"
+              placeholder="name@example.com"
               value={email}
               onChangeText={setEmail}
               keyboardType="email-address"
               autoCapitalize="none"
-              leftIcon={<Feather name="mail" size={20} color={activeColors.textSecondary} />}
-              style={{ backgroundColor: activeColors.surfaceVariant, color: activeColors.text }}
-              placeholderTextColor={activeColors.textSecondary}
+              leftIcon={<Feather name="mail" size={18} color={colors.textSecondary} />}
             />
             <Input
               placeholder="Password"
               value={password}
               onChangeText={setPassword}
               secureTextEntry={!showPassword}
-              leftIcon={<Feather name="lock" size={20} color={activeColors.textSecondary} />}
+              leftIcon={<Feather name="lock" size={18} color={colors.textSecondary} />}
               rightIcon={
                 <Pressable onPress={() => setShowPassword(!showPassword)}>
-                  <Feather 
-                    name={showPassword ? "eye" : "eye-off"} 
-                    size={20} 
-                    color={activeColors.textSecondary} 
+                  <Feather
+                    name={showPassword ? 'eye' : 'eye-off'}
+                    size={18}
+                    color={colors.textSecondary}
                   />
                 </Pressable>
               }
-              style={{ backgroundColor: activeColors.surfaceVariant, color: activeColors.text }}
-              placeholderTextColor={activeColors.textSecondary}
             />
 
             {mode === 'login' && (
               <Pressable onPress={handleForgotPassword} style={styles.forgotPass}>
-                <Text style={[styles.forgotText, { color: activeColors.primary }]}>Forgot Password?</Text>
+                <Text style={[styles.forgotText, { color: colors.primary }]}>
+                  Forgot Password?
+                </Text>
               </Pressable>
             )}
 
-            {error ? <Text style={[styles.error, { color: activeColors.error }]}>{error}</Text> : null}
+            {error ? <Text style={[styles.error, { color: colors.error }]}>{error}</Text> : null}
 
             <Button
-              title={mode === 'login' ? 'Sign In' : 'Create Account'}
+              title={loading ? 'Please wait...' : mode === 'login' ? 'Sign In' : 'Create Account'}
               onPress={handleSubmit}
               disabled={loading}
               style={styles.submitBtn}
             />
 
-            <View style={styles.dividerRow}>
-              <View style={[styles.dividerLine, { backgroundColor: activeColors.border }]} />
-              <Text style={[styles.dividerText, { color: activeColors.textSecondary }]}>or continue with</Text>
-              <View style={[styles.dividerLine, { backgroundColor: activeColors.border }]} />
-            </View>
-
-            <View style={styles.socialRow}>
-              <Pressable 
-                onPress={() => handleDummySocialLogin('Google')}
-                style={[styles.socialBtn, { backgroundColor: activeColors.surfaceVariant }]}
-              >
-                <Ionicons name="logo-google" size={20} color={activeColors.text} />
-                <Text style={[styles.socialText, { color: activeColors.text }]}>Google</Text>
-              </Pressable>
-              <Pressable 
-                onPress={() => handleDummySocialLogin('Apple')}
-                style={[styles.socialBtn, { backgroundColor: activeColors.surfaceVariant }]}
-              >
-                <Ionicons name="logo-apple" size={20} color={activeColors.text} />
-                <Text style={[styles.socialText, { color: activeColors.text }]}>Apple</Text>
-              </Pressable>
-            </View>
+            <Pressable
+              onPress={() =>
+                navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Main')
+              }
+              style={[styles.offlineBtn, { backgroundColor: colors.surfaceVariant }]}
+            >
+              <Ionicons name="cloud-offline-outline" size={17} color={colors.textSecondary} />
+              <Text style={[styles.offlineText, { color: colors.text }]}>
+                Continue Offline in Personal Space
+              </Text>
+            </Pressable>
           </View>
-        </View>
-
-        <Text style={[styles.footerText, { color: activeColors.textSecondary }]}>
-          By continuing you agree to our Terms & Privacy Policy
-        </Text>
+        </GlassSurface>
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -258,122 +250,50 @@ export function LoginScreen({ route }: any) {
 const styles = StyleSheet.create({
   scroll: {
     flexGrow: 1,
-    paddingTop: 60,
-    paddingBottom: 40,
     paddingHorizontal: 20,
     alignItems: 'center',
   },
-  header: {
-    alignItems: 'center',
-    marginBottom: 40,
-  },
-  logoBox: {
-    width: 80,
-    height: 80,
-    borderRadius: 24,
+  topBar: { width: '100%', alignItems: 'flex-end', marginBottom: 8 },
+  closeBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 20,
-    shadowColor: '#E91E8C',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.3,
-    shadowRadius: 12,
-    elevation: 8,
   },
-  brand: {
-    fontSize: 32,
-    fontWeight: '800',
-    marginBottom: 8,
-    letterSpacing: -0.5,
+  header: { alignItems: 'center', marginBottom: 24 },
+  logoBox: {
+    width: 68,
+    height: 68,
+    borderRadius: 22,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 14,
   },
-  tagline: {
-    fontSize: 15,
-    opacity: 0.8,
-  },
-  card: {
-    width: '100%',
-    borderRadius: 32,
-    padding: 24,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.1,
-    shadowRadius: 20,
-    elevation: 10,
-  },
+  brand: { fontSize: 28, fontWeight: '800', marginBottom: 6, letterSpacing: -0.5 },
+  tagline: { fontSize: 14, textAlign: 'center', maxWidth: 280, lineHeight: 20 },
+  cardInner: { padding: 20 },
   tabContainer: {
     flexDirection: 'row',
     borderRadius: 16,
-    padding: 6,
-    marginBottom: 24,
+    padding: 4,
+    marginBottom: 18,
   },
-  tab: {
-    flex: 1,
-    paddingVertical: 12,
-    borderRadius: 12,
-    alignItems: 'center',
-  },
-  tabText: {
-    fontWeight: '700',
-    fontSize: 15,
-  },
-  form: {
-    width: '100%',
-  },
-  forgotPass: {
-    alignSelf: 'flex-end',
-    marginBottom: 24,
-  },
-  forgotText: {
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  submitBtn: {
-    width: '100%',
-    borderRadius: 18,
-    height: 60,
-  },
-  dividerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginVertical: 24,
-  },
-  dividerLine: {
-    flex: 1,
-    height: 1,
-    opacity: 0.3,
-  },
-  dividerText: {
-    paddingHorizontal: 12,
-    fontSize: 13,
-    opacity: 0.5,
-  },
-  socialRow: {
-    flexDirection: 'row',
-    gap: 12,
-  },
-  socialBtn: {
-    flex: 1,
+  tab: { flex: 1, paddingVertical: 10, borderRadius: 12, alignItems: 'center' },
+  tabText: { fontWeight: '700', fontSize: 14 },
+  form: { width: '100%' },
+  forgotPass: { alignSelf: 'flex-end', marginBottom: 14 },
+  forgotText: { fontSize: 13, fontWeight: '600' },
+  submitBtn: { width: '100%', borderRadius: 16, height: 52 },
+  offlineBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 16,
-    borderRadius: 18,
-    gap: 10,
+    gap: 8,
+    marginTop: 12,
+    paddingVertical: 13,
+    borderRadius: 16,
   },
-  socialText: {
-    fontSize: 15,
-    fontWeight: '600',
-  },
-  error: {
-    fontSize: 13,
-    textAlign: 'center',
-    marginBottom: 16,
-    fontWeight: '500',
-  },
-  footerText: {
-    marginTop: 40,
-    fontSize: 13,
-    textAlign: 'center',
-    opacity: 0.6,
-  },
+  offlineText: { fontSize: 13, fontWeight: '600' },
+  error: { fontSize: 13, textAlign: 'center', marginBottom: 12, fontWeight: '500' },
 });

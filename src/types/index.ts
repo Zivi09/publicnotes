@@ -1,11 +1,13 @@
 export type ThemeMode = 'light' | 'dark';
 
+export type SpaceType = 'Couple' | 'Family' | 'Friends' | 'Work' | 'Other';
+
 export interface User {
   id: string;
   email: string;
   name: string;
   avatar?: string;
-  spaceId?: string;
+  spaceId?: string | null;
   created: string;
   updated: string;
 }
@@ -14,31 +16,32 @@ export interface Space {
   id: string;
   name: string;
   inviteCode: string;
-  owner: string;
-  members: string[];
-  type: 'Couple' | 'Family' | 'Friends' | 'Work' | 'Other';
+  ownerId: string;
+  type: SpaceType;
   createdAt: string;
-  expand?: { members?: User[] };
+  members?: User[];
 }
 
 export interface Note {
   id: string;
-  spaceId: string;
+  spaceId: string | null;
   title: string;
   content: string;
   category?: string;
+  emoji?: string;
   authorId: string;
-  lastEditedBy?: string;
-  sharedWith?: string[];
+  lastEditedBy?: string | null;
   isPinned: boolean;
   created: string;
   updated: string;
-  expand?: { authorId?: User; lastEditedBy?: User; sharedWith?: User[]; spaceId?: Space };
+  author?: User;
+  editor?: User;
+  pendingSync?: boolean;
 }
 
 export interface Todo {
   id: string;
-  spaceId: string;
+  spaceId: string | null;
   title: string;
   description?: string;
   completed: boolean;
@@ -48,85 +51,73 @@ export interface Todo {
   priority: 'Low' | 'Medium' | 'High';
   category?: string;
   assignedTo?: string[];
-  completedBy?: string;
-  completedAt?: string;
+  completedBy?: string | null;
+  completedAt?: string | null;
   authorId: string;
-  sharedWith?: string[];
   created: string;
   updated: string;
-  expand?: { authorId?: User; completedBy?: User; assignedTo?: User[]; sharedWith?: User[]; spaceId?: Space };
+  author?: User;
+  completedByUser?: User;
+  pendingSync?: boolean;
 }
 
 export interface Memo {
   id: string;
-  spaceId: string;
+  spaceId: string | null;
   content: string;
   authorId: string;
-  reactions?: { userId: string; emoji: string }[];
-  sharedWith?: string[];
+  reactions?: Record<string, string>;
   created: string;
-  expand?: { authorId?: User; sharedWith?: User[]; spaceId?: Space };
-}
-
-export interface Comment {
-  id: string;
-  content: string;
-  authorId: string;
-  noteId?: string;
-  todoId?: string;
-  created: string;
-  expand?: { authorId?: User };
+  author?: User;
+  pendingSync?: boolean;
 }
 
 export interface ShoppingItem {
   id: string;
-  spaceId: string;
+  spaceId: string | null;
   name: string;
   quantity: number;
+  unit?: string;
   checked: boolean;
-  image?: string;
   imageUrl?: string;
-  url?: string;
   notes?: string;
   category: string;
   authorId: string;
-  sharedWith?: string[];
   created: string;
   updated: string;
-  expand?: { authorId?: User; sharedWith?: User[]; spaceId?: Space };
+  author?: User;
+  pendingSync?: boolean;
 }
 
 export interface WishlistItem {
   id: string;
-  spaceId: string;
+  spaceId: string | null;
   title: string;
-  image: string;
   imageUrl?: string;
   price?: number;
   url?: string;
   description?: string;
   category: string;
   favorited: boolean;
+  purchased?: boolean;
   authorId: string;
-  sharedWith?: string[];
   created: string;
   updated: string;
-  expand?: { authorId?: User; sharedWith?: User[]; spaceId?: Space };
+  author?: User;
+  pendingSync?: boolean;
 }
 
 export interface Upload {
   id: string;
-  spaceId: string;
-  image: string;
-  imageUrl?: string;
+  spaceId: string | null;
+  imageUrl: string;
   title: string;
   description?: string;
   category: string;
   favorited: boolean;
   authorId: string;
-  sharedWith?: string[];
   created: string;
   updated: string;
-  expand?: { authorId?: User; sharedWith?: User[]; spaceId?: Space };
+  author?: User;
+  pendingSync?: boolean;
 }
-
